@@ -6,8 +6,8 @@ import { formatDay } from "../utils/tradingDays";
 // at 15:14, plus the paper-trading record of each strategy.
 
 const SOURCES = [
-  { key: "morning", label: "9:20 model" },
   { key: "eod", label: "Evening model" },
+  { key: "morning", label: "9:20 model (test)" },
 ];
 const STRATEGY_NAMES = { morning_ls5: "9:20 model", eod_ls5: "Evening model", intraday_ls5: "Evening model (9:20 label)" };
 

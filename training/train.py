@@ -88,6 +88,9 @@ def main():
     parser.add_argument("--horizon", required=True, choices=["eod", "next_day", "intraday", "morning"])
     parser.add_argument("--target", required=True)
     parser.add_argument("--feature-set", default=FEATURE_SET_VERSION, choices=sorted(FEATURE_SETS))
+    parser.add_argument("--min-traded-value", type=float, default=0,
+                        help="train and validate only on rows whose 20-day average traded value is at least this many Rs crore "
+                             "(ETFs and -BE/-BZ/-SM/-ST series are dropped too when set)")
     args = parser.parse_args()
     columns = FEATURE_SETS[args.feature_set]
 
@@ -96,6 +99,14 @@ def main():
         raise SystemExit(f"{TRADED_VALUE_COLUMN} not in dataset -- rerun build_dataset.py first.")
     if args.target not in df.columns:
         raise SystemExit(f"target '{args.target}' not in dataset columns: {list(df.columns)}")
+    if args.min_traded_value > 0:
+        before = len(df)
+        sym = df["symbol"].astype(str)
+        keep = (df[TRADED_VALUE_COLUMN] >= args.min_traded_value * 1e7) \
+            & ~sym.str.contains(r"ETF|BEES|LIQUID|CASHIETF|GILT", regex=True) \
+            & ~sym.str.contains(r"-(?:BE|BZ|SM|ST)$", regex=True)
+        df = df[keep].reset_index(drop=True)
+        print(f"Liquid only (>= Rs {args.min_traded_value:g} crore/day, no ETFs): {len(df)} of {before} rows")
 
     is_classification = args.target in CLASSIFICATION_TARGETS
     folds = walk_forward_folds(df["candle_timestamp"])
@@ -143,7 +154,8 @@ def main():
         raise SystemExit("No fold produced enough validation data -- need a longer backfilled history.")
 
     overall_ic = information_coefficient(all_val_true, all_val_pred)
-    metrics = {"overall_ic": overall_ic, "n_folds": len(fold_metrics), "fold_metrics": fold_metrics}
+    metrics = {"overall_ic": overall_ic, "n_folds": len(fold_metrics), "fold_metrics": fold_metrics,
+               "min_traded_value_crore": args.min_traded_value}
 
     if is_classification:
         metrics["brier_score"] = brier_score(all_val_true, all_val_pred)
@@ -210,7 +222,8 @@ def main():
         "model_version_id": model_version_id,
         "started_at": started_at,
         "finished_at": datetime.utcnow(),
-        "hyperparameters": {"objective": "quantile" if not is_classification else "binary_calibrated"},
+        "hyperparameters": {"objective": "quantile" if not is_classification else "binary_calibrated",
+                            "min_traded_value_crore": args.min_traded_value},
         "train_rows": len(final_train),
         "val_rows": len(all_val_pred),
         "val_metrics": metrics,
