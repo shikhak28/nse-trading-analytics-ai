@@ -1,6 +1,6 @@
 // Sends today's intraday picks (buy top 5, short bottom 5) on WhatsApp as one
-// image, once a day, right after training/predict_morning.py. Uses the 9:20
-// model when it has predictions for today, else the evening model.
+// image, once a day, right after training/predict_morning.py. Only the 9:20
+// model; the evening model's list is in the 11:00 KST message.
 //   node scripts/sendMorningPicks.js
 //   node scripts/sendMorningPicks.js --dry-run   only print the message
 // Recipients: WHATSAPP_TO in .env, as for sendDailyPicks.js.
@@ -34,17 +34,13 @@ async function main() {
     const today = new Date().toISOString().slice(0, 10); // 9:2x IST is the same UTC date
     const dryRun = process.argv.includes("--dry-run");
     const marker = path.join(OUT_DIR, `${today}.morning.sent`);
-    if (!dryRun && fs.existsSync(marker)) return;
+    if (!dryRun && !process.argv.includes("--to") && fs.existsSync(marker)) return;
 
-    // The 9:20 model when it is live; until then the evening model's list for
-    // today (made yesterday after the close), with today's 9:20 prices.
-    let picks = await getMorningPicks({ source: "morning", day: today });
-    let label = "9:20 model";
+    // Only the 9:20 model (when one is in production). The evening model's
+    // intraday list goes out with the 11:00 KST message (sendDailyPicks.js).
+    const picks = await getMorningPicks({ source: "morning", day: today });
+    const label = "9:20 model (test)";
     if (picks.day !== today || !picks.long.length) {
-        picks = await getMorningPicks({ source: "eod" });
-        label = "Evening model";
-    }
-    if (picks.tradeDay !== today || !picks.long.length) {
         console.log(`[morning-picks] no intraday picks for ${today}`);
         return;
     }
@@ -57,11 +53,13 @@ async function main() {
         return;
     }
 
-    const numbers = (process.env.WHATSAPP_TO || "").split(",").map((s) => s.trim()).filter(Boolean);
+    // --to 8210...: a test send to that number only, without the "sent" marker.
+    const testTo = process.argv.includes("--to") ? process.argv[process.argv.indexOf("--to") + 1] : null;
+    const numbers = (testTo || process.env.WHATSAPP_TO || "").split(",").map((s) => s.trim()).filter(Boolean);
     if (!numbers.length) throw new Error("WHATSAPP_TO is not set in .env");
     const { sendMessages } = require("../services/whatsapp");
     const { sent, failed } = await sendMessages(numbers, [{ png, caption: `Intraday picks (${today}, ${label}) ${SITE}` }]);
-    fs.writeFileSync(marker, `${new Date().toISOString()} sent=${sent.join(",")} failed=${failed.map((f) => f.number).join(",")}\n`);
+    if (!testTo) fs.writeFileSync(marker, `${new Date().toISOString()} sent=${sent.join(",")} failed=${failed.map((f) => f.number).join(",")}\n`);
     for (const f of failed) console.error(`[morning-picks] could not send to ${f.number}: ${f.error}`);
     console.log(`[morning-picks] ${today}: sent to ${sent.length} number(s)`);
 }

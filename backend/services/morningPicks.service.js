@@ -73,6 +73,10 @@ async function getMorningPicks({ day, source } = {}) {
          )
          SELECT p.exchange, p.symbol, c.company_name, p.score,
                 ip.px_0920::float8 AS entry, ip.px_1514::float8 AS exit,
+                (SELECT hp.close::float8 FROM historical_prices hp
+                   WHERE hp.exchange = p.exchange AND hp.symbol = p.symbol AND hp.interval = 'day'
+                     AND hp.candle_timestamp <= p.predicted_at
+                   ORDER BY hp.candle_timestamp DESC LIMIT 1) AS last_close,
                 (SELECT avg(x.close * x.volume)::float8 FROM (
                    SELECT hp.close, hp.volume FROM historical_prices hp
                    WHERE hp.exchange = p.exchange AND hp.symbol = p.symbol AND hp.interval = 'day'
@@ -96,6 +100,7 @@ async function getMorningPicks({ day, source } = {}) {
             expected: pct(r.score),
             entry: r.entry,
             exit: r.exit,
+            lastClose: r.last_close,
             result: move == null ? null : pct(side * move - COST),
         };
     };

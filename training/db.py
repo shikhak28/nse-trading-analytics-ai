@@ -153,6 +153,11 @@ def fetch_production_model(horizon, target_label):
     return df.iloc[0] if len(df) else None
 
 
+def fetch_model_version(model_id):
+    df = fetch_df("SELECT * FROM model_versions WHERE id = %s", (model_id,))
+    return df.iloc[0] if len(df) else None
+
+
 def insert_predictions(rows):
     if not rows:
         return

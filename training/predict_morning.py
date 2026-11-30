@@ -7,6 +7,7 @@ Usage:
     python predict_morning.py
 """
 
+import argparse
 from datetime import date, datetime, timedelta, timezone
 
 import pandas as pd
@@ -30,7 +31,16 @@ def previous_trading_day(day, holidays):
 def main():
     today = date.today()
     holidays = load_holidays()
+    # --model-id N: score with that (shadow) model as a test, until one is promoted.
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--model-id", type=int)
+    args = parser.parse_args()
     model_row = db.fetch_production_model(HORIZON, TARGET)
+    if model_row is None and args.model_id:
+        model_row = db.fetch_model_version(args.model_id)
+        if model_row is not None and (model_row["horizon"], model_row["target_label"]) != (HORIZON, TARGET):
+            raise SystemExit(f"model {args.model_id} is {model_row['horizon']}/{model_row['target_label']}, not {HORIZON}/{TARGET}")
+        print(f"no production model, testing with model_versions.id={args.model_id} ({model_row['status'] if model_row is not None else 'missing'})")
     if model_row is None:
         print(f"no production model for {HORIZON}/{TARGET}, skipping")
         return

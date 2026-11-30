@@ -24,4 +24,6 @@
 # (open, 9:20 price, volume so far) into intraday_prices, then the morning
 # predictions, then the picks on WhatsApp (~9:22). Needs that day's Zerodha
 # login before 9:20.
-50 3 * * 1-5 cd /home/ubuntu/stock-platform/training && ( /home/ubuntu/stock-platform/training/venv/bin/python trading_calendar.py && /usr/bin/node /home/ubuntu/stock-platform/backend/scripts/morningSnapshot.js && /home/ubuntu/stock-platform/training/venv/bin/python predict_morning.py && /usr/bin/node /home/ubuntu/stock-platform/backend/scripts/sendMorningPicks.js ) >> /home/ubuntu/stock-platform/training/morning.log 2>&1
+50 3 * * 1-5 cd /home/ubuntu/stock-platform/training && ( /home/ubuntu/stock-platform/training/venv/bin/python trading_calendar.py && /usr/bin/node /home/ubuntu/stock-platform/backend/scripts/morningSnapshot.js && /home/ubuntu/stock-platform/training/venv/bin/python predict_morning.py --model-id 31 ) >> /home/ubuntu/stock-platform/training/morning.log 2>&1
+# 13:20 KST / 9:50 AM IST: the 9:20 picks on WhatsApp (after the market has opened).
+20 4 * * 1-5 cd /home/ubuntu/stock-platform/backend && /usr/bin/node scripts/sendMorningPicks.js >> /home/ubuntu/stock-platform/training/morning.log 2>&1
