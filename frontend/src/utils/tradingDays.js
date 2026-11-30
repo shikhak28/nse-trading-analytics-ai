@@ -35,6 +35,15 @@ export function previousTradingDay(isoDate) {
   return toIsoDate(d);
 }
 
+// The trading day a prediction made on `isoDate` is for (e.g. Friday -> Monday).
+export function nextTradingDay(isoDate) {
+  const d = new Date(`${isoDate}T00:00:00`);
+  do {
+    d.setDate(d.getDate() + 1);
+  } while (!isTradingDay(d));
+  return toIsoDate(d);
+}
+
 export function formatDay(isoDate) {
   return new Date(`${isoDate}T00:00:00`).toLocaleDateString("en-IN", {
     weekday: "short",

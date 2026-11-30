@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import axios from "axios";
-import { formatDay } from "../utils/tradingDays";
+import { formatDay, nextTradingDay } from "../utils/tradingDays";
 
 // Stocks that rose 5% to 20% in a day, and what the model said about them the
 // evening before -- to study the moves the model missed and why.
@@ -68,7 +68,7 @@ function BigMovers() {
         >
           {(data?.days || []).map((d) => (
             <option key={d} value={d}>
-              {formatDay(d)}
+              {formatDay(d)} → result {formatDay(d === data?.day && data?.resultDay ? data.resultDay : nextTradingDay(d))}
             </option>
           ))}
         </select>
