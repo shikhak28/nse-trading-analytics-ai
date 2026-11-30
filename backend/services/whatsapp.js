@@ -111,10 +111,11 @@ async function connect({ pairPhone, onPairingCode, getMessage } = {}) {
 const jidOf = (number) => `${String(number).replace(/\D/g, "")}@s.whatsapp.net`;
 
 /**
- * Sends each {png, caption} to each number (digits with country code), in
- * order. A number that fails does not stop the others.
+ * Sends each message to each number (digits with country code), in order.
+ * A message is {png, caption} for an image or {text} for plain text.
+ * A number that fails does not stop the others.
  */
-async function sendImages(numbers, messages) {
+async function sendMessages(numbers, messages) {
     // Every sent message, by id, so a retry request can be answered.
     const sentById = new Map();
     const sock = await connect({ getMessage: async (key) => sentById.get(key.id) });
@@ -126,7 +127,8 @@ async function sendImages(numbers, messages) {
                 const [found] = await sock.onWhatsApp(jidOf(n));
                 if (!found?.exists) throw new Error("not on WhatsApp");
                 for (const m of messages) {
-                    const msg = await sock.sendMessage(found.jid, { image: m.png, caption: m.caption, mimetype: "image/png" });
+                    const content = m.text != null ? { text: m.text } : { image: m.png, caption: m.caption, mimetype: "image/png" };
+                    const msg = await sock.sendMessage(found.jid, content);
                     if (msg?.key?.id) sentById.set(msg.key.id, msg.message);
                     await new Promise((r) => setTimeout(r, 2000));
                 }
@@ -144,4 +146,6 @@ async function sendImages(numbers, messages) {
     }
 }
 
-module.exports = { connect, sendImages, AUTH_DIR };
+const sendImages = sendMessages;
+
+module.exports = { connect, sendMessages, sendImages, AUTH_DIR };

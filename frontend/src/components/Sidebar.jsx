@@ -12,6 +12,7 @@ function Sidebar() {
           { to: '/agent', label: 'AI Agent' },
           { to: '/history', label: 'History' },
           { to: '/predictions', label: 'Predictions' },
+          { to: '/morning-picks', label: 'Morning Picks' },
           { to: '/top-picks', label: 'Top 5 History' },
           { to: '/big-movers', label: 'Big Movers' },
           { to: '/upper-circuit', label: 'Upper Circuit' },

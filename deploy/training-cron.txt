@@ -22,5 +22,6 @@
 
 # Morning model at 9:20 IST = 03:50 UTC on trading days: Kite quote snapshot
 # (open, 9:20 price, volume so far) into intraday_prices, then the morning
-# predictions. Needs that day's Zerodha login before 9:20.
-50 3 * * 1-5 cd /home/ubuntu/stock-platform/training && ( /home/ubuntu/stock-platform/training/venv/bin/python trading_calendar.py && /usr/bin/node /home/ubuntu/stock-platform/backend/scripts/morningSnapshot.js && /home/ubuntu/stock-platform/training/venv/bin/python predict_morning.py ) >> /home/ubuntu/stock-platform/training/morning.log 2>&1
+# predictions, then the picks on WhatsApp (~9:22). Needs that day's Zerodha
+# login before 9:20.
+50 3 * * 1-5 cd /home/ubuntu/stock-platform/training && ( /home/ubuntu/stock-platform/training/venv/bin/python trading_calendar.py && /usr/bin/node /home/ubuntu/stock-platform/backend/scripts/morningSnapshot.js && /home/ubuntu/stock-platform/training/venv/bin/python predict_morning.py && /usr/bin/node /home/ubuntu/stock-platform/backend/scripts/sendMorningPicks.js ) >> /home/ubuntu/stock-platform/training/morning.log 2>&1

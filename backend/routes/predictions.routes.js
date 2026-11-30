@@ -2,6 +2,7 @@ const express = require("express");
 const { attachLiveActual } = require("../services/liveActual");
 const { attachNextResult } = require("../services/events.service");
 const { getBigMovers } = require("../services/bigMovers.service");
+const { getMorningPicks, getPaperTrades, SOURCES } = require("../services/morningPicks.service");
 const { getUpperCircuits } = require("../services/upperCircuit.service");
 
 const router = express.Router();
@@ -59,6 +60,36 @@ router.get("/price-groups", async (req, res) => {
     return res.json({ success: true, results: await attachNextResult(await attachLiveActual(stocks)) });
   } catch (err) {
     console.error("Price group fetch error:", err);
+    return res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+/**
+ * Intraday picks (buy top 5, short bottom 5, 9:20 -> 15:14) for ?day=&source=
+ * (morning | eod), and the paper-trading record (see morningPicks.service.js).
+ */
+router.get("/morning-picks", async (req, res) => {
+  const day = req.query.day?.trim();
+  const source = req.query.source?.trim();
+  if (day && !/^\d{4}-\d{2}-\d{2}$/.test(day)) {
+    return res.status(400).json({ success: false, message: "day must be YYYY-MM-DD" });
+  }
+  if (source && !SOURCES[source]) {
+    return res.status(400).json({ success: false, message: "source must be morning or eod" });
+  }
+  try {
+    return res.json({ success: true, ...(await getMorningPicks({ day, source })) });
+  } catch (err) {
+    console.error("Morning picks fetch error:", err);
+    return res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+router.get("/paper-trades", async (req, res) => {
+  try {
+    return res.json({ success: true, ...(await getPaperTrades()) });
+  } catch (err) {
+    console.error("Paper trades fetch error:", err);
     return res.status(500).json({ success: false, message: err.message });
   }
 });
