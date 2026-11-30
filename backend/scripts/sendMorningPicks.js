@@ -10,6 +10,7 @@ require("dotenv").config({ path: path.resolve(__dirname, "..", "..", ".env"), ov
 const db = require("../config/db");
 const { getMorningPicks } = require("../services/morningPicks.service");
 const { renderIntradayPng } = require("../services/picksImage");
+const { addValuation } = require("../services/valuation");
 
 const OUT_DIR = path.resolve(__dirname, "..", "daily-picks");
 const SITE = "https://stockml.duckdns.org/morning-picks";
@@ -44,6 +45,7 @@ async function main() {
         console.log(`[morning-picks] no intraday picks for ${today}`);
         return;
     }
+    await addValuation([...picks.long, ...picks.short]).catch(() => {});
     const png = renderIntradayPng(picks, label);
     fs.mkdirSync(OUT_DIR, { recursive: true });
     fs.writeFileSync(path.join(OUT_DIR, `${today}-morning.png`), png);

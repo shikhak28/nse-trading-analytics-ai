@@ -5,7 +5,7 @@ const { Resvg } = require("@resvg/resvg-js");
 // several images in a row, phones often show only the first and leave the
 // rest on "Waiting for this message".
 
-const W = 1400;
+const W = 1500;
 const PAD = 48;
 const ROW = 46;
 const FONT = "DejaVu Sans, Noto Sans, Arial, sans-serif";
@@ -26,6 +26,7 @@ const money = (v) => (v == null ? "—" : `₹${Number(v).toLocaleString("en-IN"
 const moveFill = (v) => (v == null ? C.muted : v >= 0 ? C.up : C.down);
 const one = (v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}`;
 const range = (r) => (r.rangeLow == null || r.rangeHigh == null ? "—" : `${one(r.rangeLow)} to ${one(r.rangeHigh)}%`);
+const peText = (r) => (r.pe != null ? r.pe.toFixed(1) : r.eps != null && r.eps <= 0 ? "Loss" : "—");
 const shortSym = (s) => (s.length > 16 ? `${s.slice(0, 15)}…` : s);
 
 function formatDay(day) {
@@ -71,19 +72,21 @@ function table(y, cols, rows, empty = "No stock passed today.") {
 const colRank = { head: "#", x: PAD + 8, anchor: "start", cell: (r, i) => [String(r.rank ?? i + 1), { fill: C.muted }] };
 const colStock = { head: "Stock", x: PAD + 70, anchor: "start", cell: (r) => [shortSym(r.symbol), { size: 26, weight: 700 }] };
 const colRange = (x) => ({ head: "Likely range", x, anchor: "end", cell: (r) => [range(r), { size: 22, fill: C.muted }] });
+const colPe = (x) => ({ head: "P/E", x, anchor: "end", cell: (r) => [peText(r), { fill: r.pe == null && r.eps != null && r.eps <= 0 ? C.down : C.ink }] });
 const col1h = (x) => ({ head: "Last 1h", x, anchor: "end", cell: (r) => [signed(r.move1h), { fill: moveFill(r.move1h) }] });
 const col2h = (x) => ({ head: "Last 2h", x, anchor: "end", cell: (r) => [signed(r.move2h), { fill: moveFill(r.move2h) }] });
 
-// Next-day lists: #, stock, chance, expected, likely range, last 1h, last 2h, last close.
+// Next-day lists: #, stock, chance, expected, P/E, likely range, last 1h, last 2h, last close.
 function listColumns(confKey, confLabel) {
     return [
         colRank,
         colStock,
         { head: confLabel, x: 560, anchor: "end", cell: (r) => [`${r[confKey].toFixed(1)}%`, { size: 26, weight: 700, fill: C.accent }] },
         { head: "Expected", x: 700, anchor: "end", cell: (r) => [signed(r.expected), { fill: moveFill(r.expected) }] },
-        colRange(920),
-        col1h(1050),
-        col2h(1180),
+        colPe(810),
+        colRange(1020),
+        col1h(1150),
+        col2h(1280),
         { head: "Last close", x: W - PAD - 8, anchor: "end", cell: (r) => [money(r.lastClose), { fill: C.muted }] },
     ];
 }
@@ -94,15 +97,16 @@ const LISTS = [
     { key: "positive", title: "Positive signal", rows: "positive", conf: "chanceUp2", label: "Chance 2%+" },
 ];
 
-// Intraday: #, stock, model expects, likely range, last 1h, last 2h, price.
+// Intraday: #, stock, model expects, P/E, likely range, last 1h, last 2h, price.
 function intradayColumns(priceKey, priceLabel) {
     return [
         colRank,
         colStock,
         { head: "Model expects", x: 620, anchor: "end", cell: (r) => [signed(r.expected), { size: 26, weight: 700, fill: moveFill(r.expected) }] },
-        colRange(860),
-        col1h(1000),
-        col2h(1140),
+        colPe(740),
+        colRange(960),
+        col1h(1100),
+        col2h(1240),
         { head: priceLabel, x: W - PAD - 8, anchor: "end", cell: (r) => [money(r[priceKey]), { fill: C.muted }] },
     ];
 }

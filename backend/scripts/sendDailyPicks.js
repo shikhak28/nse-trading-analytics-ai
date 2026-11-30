@@ -14,6 +14,7 @@ const { getDailyPicks, pipelineDone } = require("../services/dailyPicks.service"
 const { renderPicksPngs, renderIntradayPng } = require("../services/picksImage");
 const { getMorningPicks } = require("../services/morningPicks.service");
 const { addRecentMoves } = require("../services/recentMoves");
+const { addValuation } = require("../services/valuation");
 
 const OUT_DIR = path.resolve(__dirname, "..", "daily-picks");
 
@@ -53,10 +54,15 @@ async function main() {
     }
 
     const picks = await getDailyPicks({ day, n: 5 });
-    await addRecentMoves([...picks.up4, ...picks.up2, ...picks.positive], day);
+    const listRows = [...picks.up4, ...picks.up2, ...picks.positive];
+    await addRecentMoves(listRows, day);
+    await addValuation(listRows).catch((err) => console.error(`[daily-picks] no P/E: ${err.message}`));
     // Intraday list from the evening model (buy 5 / short 5, enter 9:20, exit 3:14).
     let intraday = await getMorningPicks({ source: "eod", day });
-    if (intraday.day === day && intraday.long.length) await addRecentMoves([...intraday.long, ...intraday.short], day);
+    if (intraday.day === day && intraday.long.length) {
+        await addRecentMoves([...intraday.long, ...intraday.short], day);
+        await addValuation([...intraday.long, ...intraday.short]).catch(() => {});
+    }
     else intraday = null;
     // One image per list, then the intraday one; whatsapp.js leaves a gap between them.
     const images = renderPicksPngs(picks);
