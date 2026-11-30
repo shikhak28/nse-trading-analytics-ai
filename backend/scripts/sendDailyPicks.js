@@ -11,7 +11,7 @@ const path = require("path");
 require("dotenv").config({ path: path.resolve(__dirname, "..", "..", ".env"), override: true });
 const db = require("../config/db");
 const { getDailyPicks, pipelineDone } = require("../services/dailyPicks.service");
-const { renderPicksPngs, renderIntradayPng } = require("../services/picksImage");
+const { renderReportPng } = require("../services/picksImage");
 const { getMorningPicks } = require("../services/morningPicks.service");
 const { addRecentMoves } = require("../services/recentMoves");
 
@@ -54,17 +54,15 @@ async function main() {
 
     const picks = await getDailyPicks({ day, n: 5 });
     await addRecentMoves([...picks.up4, ...picks.up2, ...picks.positive], day);
-    const images = renderPicksPngs(picks);
     // Intraday list from the evening model (buy 5 / short 5, enter 9:20, exit 3:14).
-    const intraday = await getMorningPicks({ source: "eod", day });
-    if (intraday.day === day && intraday.long.length) {
-        await addRecentMoves([...intraday.long, ...intraday.short], day);
-        images.push({ key: "intraday", title: "Intraday: buy 5 / short 5", count: intraday.long.length + intraday.short.length,
-                      png: renderIntradayPng(intraday, "Evening model") });
-    }
+    let intraday = await getMorningPicks({ source: "eod", day });
+    if (intraday.day === day && intraday.long.length) await addRecentMoves([...intraday.long, ...intraday.short], day);
+    else intraday = null;
+    // Everything in ONE picture: phones often show only the first of several.
+    const png = renderReportPng(picks, intraday);
     fs.mkdirSync(OUT_DIR, { recursive: true });
-    for (const img of images) fs.writeFileSync(path.join(OUT_DIR, `${day}-${img.key}.png`), img.png);
-    console.log(`[daily-picks] ${day}: wrote ${images.map((i) => `${i.key}=${i.count}`).join(", ")} in ${OUT_DIR}`);
+    fs.writeFileSync(path.join(OUT_DIR, `${day}-report.png`), png);
+    console.log(`[daily-picks] ${day}: wrote big-jump=${picks.up4.length}, steady=${picks.up2.length}, positive=${picks.positive.length}, intraday=${intraday ? intraday.long.length + intraday.short.length : 0} in ${OUT_DIR}/${day}-report.png`);
     if (dryRun) return;
 
     // --to 8210...: a test send to that number only, without the "sent" marker.
@@ -72,7 +70,7 @@ async function main() {
     const numbers = (testTo || process.env.WHATSAPP_TO || "").split(",").map((s) => s.trim()).filter(Boolean);
     if (!numbers.length) throw new Error("WHATSAPP_TO is not set in .env");
     const { sendImages } = require("../services/whatsapp");
-    const messages = images.map((img) => ({ png: img.png, caption: `${img.title} (${day})` }));
+    const messages = [{ png, caption: `Stock picks after ${day} close: big jump, steady rise, positive signal, intraday buy 5 / short 5` }];
     const { sent, failed } = await sendImages(numbers, messages);
     if (!testTo) fs.writeFileSync(marker, `${new Date().toISOString()} sent=${sent.join(",")} failed=${failed.map((f) => f.number).join(",")}\n`);
     for (const f of failed) console.error(`[daily-picks] ${day}: could not send to ${f.number}: ${f.error}`);

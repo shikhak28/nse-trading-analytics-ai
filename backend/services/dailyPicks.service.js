@@ -41,6 +41,9 @@ async function getDailyPicks({ day, n = 20 }) {
             signal: s.signal,
             chanceBand: c2 != null && c4 != null ? pct(Math.max(c2 - c4, 0)) : null,
             expected: pct(s.expected_return),
+            // Likely range: expected ± one typical daily move (about 2 days in 3 land inside).
+            rangeLow: pct(s.likely_low),
+            rangeHigh: pct(s.likely_high),
             lastClose: s.last_close,
         };
     });

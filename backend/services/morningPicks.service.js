@@ -73,6 +73,11 @@ async function getMorningPicks({ day, source } = {}) {
          )
          SELECT p.exchange, p.symbol, c.company_name, p.score,
                 ip.px_0920::float8 AS entry, ip.px_1514::float8 AS exit,
+                (SELECT stddev_samp(h.px_1514 / NULLIF(h.px_0920, 0) - 1)::float8 FROM (
+                   SELECT px_0920, px_1514 FROM intraday_prices h2
+                   WHERE h2.exchange = p.exchange AND h2.symbol = p.symbol AND h2.trade_date < $4::date
+                     AND h2.px_0920 > 0 AND h2.px_1514 > 0
+                   ORDER BY h2.trade_date DESC LIMIT 20) h) AS intraday_vol,
                 (SELECT hp.close::float8 FROM historical_prices hp
                    WHERE hp.exchange = p.exchange AND hp.symbol = p.symbol AND hp.interval = 'day'
                      AND hp.candle_timestamp <= p.predicted_at
@@ -98,6 +103,9 @@ async function getMorningPicks({ day, source } = {}) {
             symbol: r.symbol,
             company: r.company_name,
             expected: pct(r.score),
+            // Likely range: expected ± the stock's typical 9:20 -> 3:14 move (last 20 days).
+            rangeLow: r.intraday_vol == null ? null : pct(r.score - r.intraday_vol),
+            rangeHigh: r.intraday_vol == null ? null : pct(r.score + r.intraday_vol),
             entry: r.entry,
             exit: r.exit,
             lastClose: r.last_close,
