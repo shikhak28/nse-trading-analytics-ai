@@ -62,7 +62,11 @@ function table(y, cols, rows, empty = "No stock passed today.") {
         if (i % 2 === 1) out.push(`<rect x="${PAD}" y="${top + 2}" width="${W - 2 * PAD}" height="${ROW}" fill="${C.band}"/>`);
         for (const c of cols) {
             const [s, style] = c.cell(r, i);
-            out.push(text(c.x, top + 32, s, { size: 24, ...style, anchor: c.anchor }));
+            if (Array.isArray(s)) {
+                // Several coloured pieces in one cell: [[text, fill], ...].
+                const spans = s.map(([t, fill]) => `<tspan fill="${fill}">${esc(t)}</tspan>`).join("");
+                out.push(`<text x="${c.x}" y="${top + 32}" font-family="${FONT}" font-size="${style?.size ?? 24}" text-anchor="${c.anchor}">${spans}</text>`);
+            } else out.push(text(c.x, top + 32, s, { size: 24, ...style, anchor: c.anchor }));
         }
     });
     return { svg: out.join(""), y: y + rows.length * ROW + 24 };
@@ -73,10 +77,16 @@ const colRank = { head: "#", x: PAD + 8, anchor: "start", cell: (r, i) => [Strin
 const colStock = { head: "Stock", x: PAD + 70, anchor: "start", cell: (r) => [shortSym(r.symbol), { size: 26, weight: 700 }] };
 const colRange = (x) => ({ head: "Likely range", x, anchor: "end", cell: (r) => [range(r), { size: 22, fill: C.muted }] });
 const colPe = (x) => ({ head: "P/E", x, anchor: "end", cell: (r) => [peText(r), { fill: r.pe == null && r.eps != null && r.eps <= 0 ? C.down : C.ink }] });
-const col1h = (x) => ({ head: "Last 1h", x, anchor: "end", cell: (r) => [signed(r.move1h), { fill: moveFill(r.move1h) }] });
-const col2h = (x) => ({ head: "Last 2h", x, anchor: "end", cell: (r) => [signed(r.move2h), { fill: moveFill(r.move2h) }] });
+// Move in the last 1 and 2 hours of the session, as "+1.6% / +2.1%".
+const pct1 = (v) => (v == null ? "—" : `${one(v)}%`);
+const colMoves = (x) => ({
+    head: "Last 1h / 2h",
+    x,
+    anchor: "end",
+    cell: (r) => [[[pct1(r.move1h), moveFill(r.move1h)], [" / ", C.muted], [pct1(r.move2h), moveFill(r.move2h)]], { size: 24 }],
+});
 
-// Next-day lists: #, stock, chance, expected, P/E, likely range, last 1h, last 2h, last close.
+// Next-day lists: #, stock, chance, expected, P/E, likely range, last 1h / 2h, last close.
 function listColumns(confKey, confLabel) {
     return [
         colRank,
@@ -85,8 +95,7 @@ function listColumns(confKey, confLabel) {
         { head: "Expected", x: 700, anchor: "end", cell: (r) => [signed(r.expected), { fill: moveFill(r.expected) }] },
         colPe(810),
         colRange(1020),
-        col1h(1150),
-        col2h(1280),
+        colMoves(1250),
         { head: "Last close", x: W - PAD - 8, anchor: "end", cell: (r) => [money(r.lastClose), { fill: C.muted }] },
     ];
 }
@@ -97,7 +106,7 @@ const LISTS = [
     { key: "positive", title: "Positive signal", rows: "positive", conf: "chanceUp2", label: "Chance 2%+" },
 ];
 
-// Intraday: #, stock, model expects, P/E, likely range, last 1h, last 2h, price.
+// Intraday: #, stock, model expects, P/E, likely range, last 1h / 2h, price.
 function intradayColumns(priceKey, priceLabel) {
     return [
         colRank,
@@ -105,8 +114,7 @@ function intradayColumns(priceKey, priceLabel) {
         { head: "Model expects", x: 620, anchor: "end", cell: (r) => [signed(r.expected), { size: 26, weight: 700, fill: moveFill(r.expected) }] },
         colPe(740),
         colRange(960),
-        col1h(1100),
-        col2h(1240),
+        colMoves(1200),
         { head: priceLabel, x: W - PAD - 8, anchor: "end", cell: (r) => [money(r[priceKey]), { fill: C.muted }] },
     ];
 }
