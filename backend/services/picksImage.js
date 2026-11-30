@@ -89,7 +89,7 @@ function renderPicksPngs(picks) {
         const parts = [];
         let y = PAD;
         parts.push(text(PAD, y + 40, list.title, { size: 38, weight: 700 }));
-        parts.push(text(PAD, y + 82, `Next trading day · prediction made after close on ${formatDay(picks.day)} · liquid stocks · Last 1h / 2h = move in the session's last 1 / 2 hours`, { size: 20, fill: C.muted }));
+        parts.push(text(PAD, y + 82, `Next trading day · made after close on ${formatDay(picks.day)} · liquid stocks · Last 1h / 2h = move in that session's final hours`, { size: 20, fill: C.muted }));
         y += 92;
         const s = section(y, "", rows, list.conf, list.label);
         parts.push(s.svg);
@@ -154,7 +154,7 @@ function renderIntradayPng(picks, label) {
     parts.push(s.svg);
     s = intradaySection(s.y, "Short", "Expected to fall: sell at 9:20, buy back by 3:14", "#b8342c", picks.short, priceKey, priceLabel);
     parts.push(s.svg);
-    parts.push(text(PAD, s.y + 20, "\"Model expects\" = the model's guess of the 9:20 to 3:14 move, before costs (~0.10%). Last 1h / 2h = move in the last 1 / 2 hours of the previous session.", { size: 18, fill: C.muted }));
+    parts.push(text(PAD, s.y + 20, "Model expects = guess of the 9:20 to 3:14 move, before ~0.10% cost. Last 1h / 2h = move in last session's final hours.", { size: 18, fill: C.muted }));
     const H = s.y + 44 + PAD - 24;
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><rect width="100%" height="100%" fill="${C.bg}"/>${parts.join("")}</svg>`;
     return new Resvg(svg, { font: { loadSystemFonts: true, defaultFontFamily: "DejaVu Sans" }, fitTo: { mode: "width", value: W } }).render().asPng();
