@@ -23,7 +23,7 @@ import db
 # From this prediction date on, predict.py scores eod on that evening's
 # snapshot, so it is a forecast of the NEXT session's open-to-close. Older eod
 # rows were scored on the previous snapshot and resolve on their own date.
-EOD_NEXT_SESSION_FROM = date(2026, 12, 1)
+EOD_NEXT_SESSION_FROM = date(2026, 11, 30)
 
 CLASSIFICATION_TARGETS = {"p_move_up_2pct", "p_move_down_2pct", "p_move_up_4pct"}
 BIG_MOVE_THRESHOLD = 0.04
