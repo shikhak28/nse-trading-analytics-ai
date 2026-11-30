@@ -95,4 +95,57 @@ function renderPicksPngs(picks) {
     });
 }
 
-module.exports = { renderPicksPngs };
+// Columns for the intraday picture: #, stock, model expects, 9:20 price.
+const ICOLS = [
+    { x: PAD + 8, anchor: "start" },
+    { x: PAD + 70, anchor: "start" },
+    { x: W - PAD - 250, anchor: "end" },
+    { x: W - PAD - 8, anchor: "end" },
+];
+
+function intradaySection(y, title, hint, color, rows) {
+    const out = [];
+    out.push(`<rect x="${PAD}" y="${y + 8}" width="10" height="44" rx="3" fill="${color}"/>`);
+    out.push(text(PAD + 24, y + 42, title, { size: 34, weight: 700, fill: color }));
+    out.push(text(PAD + 24, y + 76, hint, { size: 21, fill: C.muted }));
+    y += 92;
+    ["#", "Stock", "Model expects", "9:20 price"].forEach((h, i) =>
+        out.push(text(ICOLS[i].x, y + 30, h.toUpperCase(), { size: 19, weight: 700, fill: C.muted, anchor: ICOLS[i].anchor }))
+    );
+    y += 44;
+    out.push(`<rect x="${PAD}" y="${y}" width="${W - 2 * PAD}" height="2" fill="${C.line}"/>`);
+    rows.forEach((r, i) => {
+        const top = y + i * ROW;
+        if (i % 2 === 1) out.push(`<rect x="${PAD}" y="${top + 2}" width="${W - 2 * PAD}" height="${ROW}" fill="${C.band}"/>`);
+        const base = top + 32;
+        const sym = r.symbol.length > 18 ? `${r.symbol.slice(0, 17)}…` : r.symbol;
+        out.push(text(ICOLS[0].x, base, String(r.rank), { size: 24, fill: C.muted }));
+        out.push(text(ICOLS[1].x, base, sym, { size: 26, weight: 700 }));
+        out.push(text(ICOLS[2].x, base, signed(r.expected), { size: 26, weight: 700, fill: r.expected >= 0 ? C.up : "#b8342c", anchor: "end" }));
+        out.push(text(ICOLS[3].x, base, money(r.entry), { size: 24, fill: C.muted, anchor: "end" }));
+    });
+    return { svg: out.join(""), y: y + rows.length * ROW + 32 };
+}
+
+/**
+ * One PNG with the intraday picks (morningPicks.service getMorningPicks):
+ * buy the top 5 and short the bottom 5 at 9:20, close by 3:14.
+ * @param {string} label e.g. "9:20 model" or "Evening model"
+ */
+function renderIntradayPng(picks, label) {
+    const parts = [];
+    let y = PAD;
+    parts.push(text(PAD, y + 40, `Intraday picks · ${formatDay(picks.tradeDay)}`, { size: 38, weight: 700 }));
+    parts.push(text(PAD, y + 82, `${label} · liquid stocks · enter 9:20, close by 3:14 · test only, not advice`, { size: 22, fill: C.muted }));
+    y += 100;
+    let s = intradaySection(y, "Buy", "Expected to rise: buy at 9:20, sell by 3:14", C.up, picks.long);
+    parts.push(s.svg);
+    s = intradaySection(s.y, "Short", "Expected to fall: sell at 9:20, buy back by 3:14", "#b8342c", picks.short);
+    parts.push(s.svg);
+    parts.push(text(PAD, s.y + 20, "\"Model expects\" = the model's guess of the 9:20 to 3:14 move, before costs (~0.10%).", { size: 20, fill: C.muted }));
+    const H = s.y + 44 + PAD - 24;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><rect width="100%" height="100%" fill="${C.bg}"/>${parts.join("")}</svg>`;
+    return new Resvg(svg, { font: { loadSystemFonts: true, defaultFontFamily: "DejaVu Sans" }, fitTo: { mode: "width", value: W } }).render().asPng();
+}
+
+module.exports = { renderPicksPngs, renderIntradayPng };
