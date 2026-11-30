@@ -13,6 +13,8 @@ const CONNECT_TIMEOUT_MS = 90 * 1000;
 // How long to stay connected after the last send, so phones that could not
 // decrypt a message have time to ask for it again and get it.
 const RETRY_GRACE_MS = 45 * 1000;
+// Gap between two messages to the same number, so the phone takes them one at a time.
+const MESSAGE_GAP_MS = 8 * 1000;
 
 // libsignal (inside Baileys) console.logs whole session objects, key
 // material included, on every session change. Keep those out of the logs.
@@ -130,7 +132,7 @@ async function sendMessages(numbers, messages) {
                     const content = m.text != null ? { text: m.text } : { image: m.png, caption: m.caption, mimetype: "image/png" };
                     const msg = await sock.sendMessage(found.jid, content);
                     if (msg?.key?.id) sentById.set(msg.key.id, msg.message);
-                    await new Promise((r) => setTimeout(r, 2000));
+                    await new Promise((r) => setTimeout(r, MESSAGE_GAP_MS));
                 }
                 sent.push(n);
             } catch (err) {
