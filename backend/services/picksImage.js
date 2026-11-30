@@ -27,6 +27,8 @@ const moveFill = (v) => (v == null ? C.muted : v >= 0 ? C.up : C.down);
 const one = (v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}`;
 const range = (r) => (r.rangeLow == null || r.rangeHigh == null ? "—" : `${one(r.rangeLow)} to ${one(r.rangeHigh)}%`);
 const peText = (r) => (r.pe != null ? r.pe.toFixed(1) : r.eps != null && r.eps <= 0 ? "Loss" : "—");
+// The 1h / 2h column only when some row has the data (the minute sync can lag).
+const hasMoves = (rows) => rows.some((r) => r.move1h != null || r.move2h != null);
 const shortSym = (s) => (s.length > 16 ? `${s.slice(0, 15)}…` : s);
 
 function formatDay(day) {
@@ -50,6 +52,7 @@ function toPng(parts, height) {
  */
 function table(y, cols, rows, empty = "No stock passed today.") {
     const out = [];
+    cols = cols.filter(Boolean);
     for (const c of cols) out.push(text(c.x, y + 30, c.head.toUpperCase(), { size: 19, weight: 700, fill: C.muted, anchor: c.anchor }));
     y += 44;
     out.push(`<rect x="${PAD}" y="${y}" width="${W - 2 * PAD}" height="2" fill="${C.line}"/>`);
@@ -87,7 +90,7 @@ const colMoves = (x) => ({
 });
 
 // Next-day lists: #, stock, chance, expected, P/E, likely range, last 1h / 2h, last close.
-function listColumns(confKey, confLabel) {
+function listColumns(confKey, confLabel, showMoves = true) {
     return [
         colRank,
         colStock,
@@ -95,7 +98,7 @@ function listColumns(confKey, confLabel) {
         { head: "Expected", x: 700, anchor: "end", cell: (r) => [signed(r.expected), { fill: moveFill(r.expected) }] },
         colPe(810),
         colRange(1020),
-        colMoves(1250),
+        showMoves && colMoves(1250),
         { head: "Last close", x: W - PAD - 8, anchor: "end", cell: (r) => [money(r.lastClose), { fill: C.muted }] },
     ];
 }
@@ -107,14 +110,14 @@ const LISTS = [
 ];
 
 // Intraday: #, stock, model expects, P/E, likely range, last 1h / 2h, price.
-function intradayColumns(priceKey, priceLabel) {
+function intradayColumns(priceKey, priceLabel, showMoves = true) {
     return [
         colRank,
         colStock,
         { head: "Model expects", x: 620, anchor: "end", cell: (r) => [signed(r.expected), { size: 26, weight: 700, fill: moveFill(r.expected) }] },
         colPe(740),
         colRange(960),
-        colMoves(1200),
+        showMoves && colMoves(1200),
         { head: priceLabel, x: W - PAD - 8, anchor: "end", cell: (r) => [money(r[priceKey]), { fill: C.muted }] },
     ];
 }
@@ -123,7 +126,8 @@ function intradayBlock(y, picks) {
     const out = [];
     // Before 9:20 (the morning report) there is no 9:20 price yet: show the last close.
     const has920 = [...picks.long, ...picks.short].every((r) => r.entry != null);
-    const cols = has920 ? intradayColumns("entry", "9:20 price") : intradayColumns("lastClose", "Last close");
+    const moves = hasMoves([...picks.long, ...picks.short]);
+    const cols = has920 ? intradayColumns("entry", "9:20 price", moves) : intradayColumns("lastClose", "Last close", moves);
     for (const [title, hint, color, rows] of [
         ["Buy", "Expected to rise: buy at 9:20, sell by 3:14", C.up, picks.long],
         ["Short", "Expected to fall: sell at 9:20, buy back by 3:14", C.down, picks.short],
@@ -159,7 +163,8 @@ function renderReportPng(picks, intraday) {
     let y = b.y;
     for (const list of LISTS) {
         parts.push(text(PAD, y + 36, list.title, { size: 30, weight: 700 }));
-        const t = table(y + 52, listColumns(list.conf, list.label), picks[list.rows] || []);
+        const rows = picks[list.rows] || [];
+        const t = table(y + 52, listColumns(list.conf, list.label, hasMoves(rows)), rows);
         parts.push(t.svg);
         y = t.y;
     }
@@ -183,7 +188,7 @@ function renderPicksPngs(picks) {
     return LISTS.map((list) => {
         const rows = picks[list.rows] || [];
         const b = heading(PAD, list.title, `Next trading day · made after close on ${formatDay(picks.day)} · liquid stocks`);
-        const t = table(b.y, listColumns(list.conf, list.label), rows);
+        const t = table(b.y, listColumns(list.conf, list.label, hasMoves(rows)), rows);
         return { key: list.key, title: list.title, count: rows.length, png: toPng([b.svg, t.svg], t.y + PAD - 24) };
     });
 }

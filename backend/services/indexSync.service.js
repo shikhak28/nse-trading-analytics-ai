@@ -1,7 +1,7 @@
 const db = require("../config/db");
 const kite = require("../config/kite");
 const authService = require("./auth.service");
-const { chunkDateRange } = require("./sync.service");
+const { chunkDateRange, formatKiteDate } = require("./sync.service");
 
 // Kite instrument tokens for the indices the model reads.
 const INDICES = [
@@ -13,7 +13,6 @@ const INDICES = [
 const BACKFILL_YEARS = 3;
 const IST_OFFSET_MS = 5.5 * 3600 * 1000;
 
-const formatKiteDate = (date) => date.toISOString().slice(0, 19).replace("T", " ");
 // Kite's daily candle is stamped at IST midnight; take the IST calendar day.
 const istDay = (date) => new Date(new Date(date).getTime() + IST_OFFSET_MS).toISOString().slice(0, 10);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));

@@ -5,8 +5,11 @@ const DAY_CHUNK_SIZE_DAYS = 365;
 const INTRADAY_CHUNK_SIZE_DAYS = 60;
 const CHUNK_DELAY_MS = 350; // stay comfortably under Kite's historical-data rate limit
 
+// Kite reads "yyyy-mm-dd HH:MM:SS" as IST. Sending UTC here cut every
+// same-day sync 5.5 hours short (a 4:30 PM run only got minutes up to ~11:00).
+const IST_OFFSET_MS = 330 * 60 * 1000;
 function formatKiteDate(date) {
-    return date.toISOString().slice(0, 19).replace("T", " ");
+    return new Date(date.getTime() + IST_OFFSET_MS).toISOString().slice(0, 19).replace("T", " ");
 }
 
 function sleep(ms) {
@@ -67,4 +70,5 @@ async function syncSymbolRange(symbol, instrumentToken, interval, from, to, exch
 module.exports = {
     syncSymbolRange,
     chunkDateRange,
+    formatKiteDate,
 };
