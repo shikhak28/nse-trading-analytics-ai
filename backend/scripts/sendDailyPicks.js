@@ -3,7 +3,7 @@
 //   node scripts/sendDailyPicks.js --day 2026-11-27 --force
 //   node scripts/sendDailyPicks.js --dry-run    only write the PNG
 // Recipients: WHATSAPP_TO in .env, comma-separated numbers with country code.
-// Run from cron at 12:00 KST / 8:30 AM IST on weekdays, before the market
+// Run from cron at 11:00 KST / 7:30 AM IST on weekdays, before the market
 // opens (see deploy/training-cron.txt).
 const fs = require("fs");
 const path = require("path");

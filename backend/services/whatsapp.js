@@ -10,6 +10,9 @@ const path = require("path");
 
 const AUTH_DIR = process.env.WHATSAPP_AUTH_DIR || path.resolve(__dirname, "..", ".whatsapp-auth");
 const CONNECT_TIMEOUT_MS = 90 * 1000;
+// How long to stay connected after the last send, so phones that could not
+// decrypt a message have time to ask for it again and get it.
+const RETRY_GRACE_MS = 45 * 1000;
 
 // libsignal (inside Baileys) console.logs whole session objects, key
 // material included, on every session change. Keep those out of the logs.
@@ -40,7 +43,7 @@ function silentLogger() {
  * open. With `pairPhone` (digits with country code) and no saved session,
  * calls `onPairingCode(code)` with the code to type in on the phone.
  */
-async function connect({ pairPhone, onPairingCode } = {}) {
+async function connect({ pairPhone, onPairingCode, getMessage } = {}) {
     const { default: makeWASocket, useMultiFileAuthState, fetchLatestBaileysVersion, Browsers, DisconnectReason } = await lib();
     fs.mkdirSync(AUTH_DIR, { recursive: true, mode: 0o700 });
 
@@ -62,6 +65,9 @@ async function connect({ pairPhone, onPairingCode } = {}) {
             printQRInTerminal: false,
             markOnlineOnConnect: false,
             syncFullHistory: false,
+            // A phone that cannot decrypt a message asks for it again; without
+            // this the message stays "Waiting for this message" there.
+            ...(getMessage ? { getMessage } : {}),
         });
         sock.ev.on("creds.update", saveCreds);
 
@@ -109,7 +115,9 @@ const jidOf = (number) => `${String(number).replace(/\D/g, "")}@s.whatsapp.net`;
  * order. A number that fails does not stop the others.
  */
 async function sendImages(numbers, messages) {
-    const sock = await connect();
+    // Every sent message, by id, so a retry request can be answered.
+    const sentById = new Map();
+    const sock = await connect({ getMessage: async (key) => sentById.get(key.id) });
     const sent = [];
     const failed = [];
     try {
@@ -118,7 +126,8 @@ async function sendImages(numbers, messages) {
                 const [found] = await sock.onWhatsApp(jidOf(n));
                 if (!found?.exists) throw new Error("not on WhatsApp");
                 for (const m of messages) {
-                    await sock.sendMessage(found.jid, { image: m.png, caption: m.caption, mimetype: "image/png" });
+                    const msg = await sock.sendMessage(found.jid, { image: m.png, caption: m.caption, mimetype: "image/png" });
+                    if (msg?.key?.id) sentById.set(msg.key.id, msg.message);
                     await new Promise((r) => setTimeout(r, 2000));
                 }
                 sent.push(n);
@@ -127,8 +136,8 @@ async function sendImages(numbers, messages) {
             }
             await new Promise((r) => setTimeout(r, 3000));
         }
-        // Give the last upload time to finish before closing.
-        await new Promise((r) => setTimeout(r, 5000));
+        // Stay connected so retry requests from the phones can be answered.
+        await new Promise((r) => setTimeout(r, RETRY_GRACE_MS));
         return { sent, failed };
     } finally {
         sock.end(undefined);
