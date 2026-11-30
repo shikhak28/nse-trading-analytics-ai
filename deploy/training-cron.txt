@@ -3,7 +3,7 @@
 #   crontab -e
 # and paste the line below (adjust paths/venv if different).
 #
-# Timed for 6:00 PM IST -- well after daily-eod-sync (4:30 PM IST) has had
+# Timed for 6:00 PM IST (the server runs in UTC, so the line below says 30 12) -- well after daily-eod-sync (4:30 PM IST) has had
 # time to drain the historical-sync queue for ~2450 symbols. If cron runs in
 # UTC (check `timedatectl`), 6:00 PM IST = 12:30 PM UTC -> "30 12 * * 1-5".
 
@@ -11,7 +11,7 @@
 # the rest of the chain is skipped -- no candles sync on a holiday anyway.
 # The whole chain is wrapped in ( ) so every step's output lands in cron.log,
 # not just rank.py's.
-0 18 * * 1-5 cd /home/ubuntu/stock-platform/training && ( /home/ubuntu/stock-platform/training/venv/bin/python trading_calendar.py && /home/ubuntu/stock-platform/training/venv/bin/python build_dataset.py && /home/ubuntu/stock-platform/training/venv/bin/python predict.py && /home/ubuntu/stock-platform/training/venv/bin/python verify.py && /home/ubuntu/stock-platform/training/venv/bin/python rank.py && /home/ubuntu/stock-platform/training/venv/bin/python intraday_prices.py && /home/ubuntu/stock-platform/training/venv/bin/python paper_trade.py --report ) >> /home/ubuntu/stock-platform/training/cron.log 2>&1
+30 12 * * 1-5 cd /home/ubuntu/stock-platform/training && ( /home/ubuntu/stock-platform/training/venv/bin/python trading_calendar.py && /home/ubuntu/stock-platform/training/venv/bin/python build_dataset.py && /home/ubuntu/stock-platform/training/venv/bin/python predict.py && /home/ubuntu/stock-platform/training/venv/bin/python verify.py && /home/ubuntu/stock-platform/training/venv/bin/python rank.py && /home/ubuntu/stock-platform/training/venv/bin/python intraday_prices.py && /home/ubuntu/stock-platform/training/venv/bin/python paper_trade.py --report ) >> /home/ubuntu/stock-platform/training/cron.log 2>&1
 
 # Daily pick images on WhatsApp (backend/scripts/sendDailyPicks.js), sent at
 # 11:00 KST = 7:30 AM IST = 02:00 UTC on weekdays, before the market opens:
