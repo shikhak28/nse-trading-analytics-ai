@@ -45,23 +45,18 @@ def load_todays_snapshot(as_of):
     return fresh
 
 
-def load_latest_labelled(horizon):
-    path = CACHE_DIR / f"{horizon}.parquet"
-    if not path.exists():
-        print(f"  {path} missing, run build_dataset.py first")
-        return pd.DataFrame()
-    df = pd.read_parquet(path)
-    df["candle_timestamp"] = pd.to_datetime(df["candle_timestamp"])
-    return df.sort_values("candle_timestamp").groupby("symbol").tail(1)
-
-
 def predict_for_target(horizon, target, as_of, predicted_at):
     model_row = db.fetch_production_model(horizon, target)
     if model_row is None:
         print(f"  no production model for {horizon}/{target}, skipping")
         return
 
-    latest_per_symbol = load_todays_snapshot(as_of) if horizon == "next_day" else load_latest_labelled(horizon)
+    # Both horizons score today's close snapshot: next_day for tomorrow's
+    # close-to-close, eod for tomorrow's open-to-close. eod used to score the
+    # newest *labelled* row of eod.parquet, which is yesterday's snapshot (its
+    # outcome, today's session, is already known), so it was a day stale and
+    # repeated itself whenever a sync was late.
+    latest_per_symbol = load_todays_snapshot(as_of)
     if latest_per_symbol.empty:
         print(f"  nothing to score for {horizon}/{target}")
         return

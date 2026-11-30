@@ -6,18 +6,24 @@ never recompute "was this right" logic anywhere else.
 Approximation in scope for this pass: a prediction's reference trading day is
 taken as predicted_at's date (predict.py runs same-day, right after that
 day's EOD candle has synced). 'next_day' resolves once the following day's
-candle exists; 'eod' resolves using that same reference day's own
-open/close, which in practice is already known by the time predict.py ran --
-acceptable for now since there's no premarket-only scheduling yet (see
-design doc's staged rollout).
+candle exists. 'eod' resolves on the following day's open/close from
+EOD_NEXT_SESSION_FROM on; before that it used the reference day's own
+open/close (see the constant below).
 
 Usage:
     python verify.py
 """
 
+from datetime import date
+
 import pandas as pd
 
 import db
+
+# From this prediction date on, predict.py scores eod on that evening's
+# snapshot, so it is a forecast of the NEXT session's open-to-close. Older eod
+# rows were scored on the previous snapshot and resolve on their own date.
+EOD_NEXT_SESSION_FROM = date(2026, 12, 1)
 
 CLASSIFICATION_TARGETS = {"p_move_up_2pct", "p_move_down_2pct", "p_move_up_4pct"}
 BIG_MOVE_THRESHOLD = 0.04
@@ -58,8 +64,13 @@ def verify_row(pred):
     if trading_date(same_day["candle_timestamp"]) != reference_date:
         return None
 
-    if pred["horizon"] == "eod":
+    if pred["horizon"] == "eod" and reference_date < EOD_NEXT_SESSION_FROM:
         actual_return = float((same_day["close"] - same_day["open"]) / same_day["open"])
+    elif pred["horizon"] == "eod":
+        if len(candles) < 2:
+            return None
+        session = candles.iloc[1]
+        actual_return = float((session["close"] - session["open"]) / session["open"])
     else:
         if len(candles) < 2:
             return None
