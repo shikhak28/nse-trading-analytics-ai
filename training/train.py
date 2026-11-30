@@ -38,8 +38,12 @@ FOLD_MONTHS = 2
 MIN_TRAIN_MONTHS = 8
 
 
+# intraday and morning share one dataset (build_intraday_dataset.py).
+DATASET_FILE = {"intraday": "intraday", "morning": "intraday"}
+
+
 def load_dataset(horizon):
-    path = CACHE_DIR / f"{horizon}.parquet"
+    path = CACHE_DIR / f"{DATASET_FILE.get(horizon, horizon)}.parquet"
     if not path.exists():
         raise SystemExit(f"{path} not found -- run build_dataset.py first.")
     df = pd.read_parquet(path)
@@ -81,7 +85,7 @@ def fit_classifier(X_train, y_train):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--horizon", required=True, choices=["eod", "next_day"])
+    parser.add_argument("--horizon", required=True, choices=["eod", "next_day", "intraday", "morning"])
     parser.add_argument("--target", required=True)
     parser.add_argument("--feature-set", default=FEATURE_SET_VERSION, choices=sorted(FEATURE_SETS))
     args = parser.parse_args()
@@ -100,7 +104,7 @@ def main():
 
     print(f"Running {len(folds)} walk-forward fold(s) for horizon={args.horizon} target={args.target}")
 
-    return_col = "next_day_return" if "next_day_return" in df.columns else "eod_return"
+    return_col = {"next_day": "next_day_return", "eod": "eod_return"}.get(args.horizon, "intraday_return")
     all_val_true, all_val_pred, all_val_dates, all_val_symbols, all_val_returns = [], [], [], [], []
     all_val_traded_value = []
     fold_metrics = []

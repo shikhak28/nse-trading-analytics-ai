@@ -11,7 +11,7 @@
 # the rest of the chain is skipped -- no candles sync on a holiday anyway.
 # The whole chain is wrapped in ( ) so every step's output lands in cron.log,
 # not just rank.py's.
-0 18 * * 1-5 cd /home/ubuntu/stock-platform/training && ( /home/ubuntu/stock-platform/training/venv/bin/python trading_calendar.py && /home/ubuntu/stock-platform/training/venv/bin/python build_dataset.py && /home/ubuntu/stock-platform/training/venv/bin/python predict.py && /home/ubuntu/stock-platform/training/venv/bin/python verify.py && /home/ubuntu/stock-platform/training/venv/bin/python rank.py ) >> /home/ubuntu/stock-platform/training/cron.log 2>&1
+0 18 * * 1-5 cd /home/ubuntu/stock-platform/training && ( /home/ubuntu/stock-platform/training/venv/bin/python trading_calendar.py && /home/ubuntu/stock-platform/training/venv/bin/python build_dataset.py && /home/ubuntu/stock-platform/training/venv/bin/python predict.py && /home/ubuntu/stock-platform/training/venv/bin/python verify.py && /home/ubuntu/stock-platform/training/venv/bin/python rank.py && /home/ubuntu/stock-platform/training/venv/bin/python intraday_prices.py && /home/ubuntu/stock-platform/training/venv/bin/python paper_trade.py --report ) >> /home/ubuntu/stock-platform/training/cron.log 2>&1
 
 # Daily pick images on WhatsApp (backend/scripts/sendDailyPicks.js), sent at
 # 11:00 KST = 7:30 AM IST = 02:00 UTC on weekdays, before the market opens:
@@ -19,3 +19,8 @@
 # sends once per prediction day (the 02:15 run is a retry). Needs WHATSAPP_TO
 # in .env and a one-time `node scripts/whatsappLink.js <number>`.
 0,15 2 * * 1-5 cd /home/ubuntu/stock-platform/backend && /usr/bin/node scripts/sendDailyPicks.js >> /home/ubuntu/stock-platform/backend/daily-picks.log 2>&1
+
+# Morning model at 9:20 IST = 03:50 UTC on trading days: Kite quote snapshot
+# (open, 9:20 price, volume so far) into intraday_prices, then the morning
+# predictions. Needs that day's Zerodha login before 9:20.
+50 3 * * 1-5 cd /home/ubuntu/stock-platform/training && ( /home/ubuntu/stock-platform/training/venv/bin/python trading_calendar.py && /usr/bin/node /home/ubuntu/stock-platform/backend/scripts/morningSnapshot.js && /home/ubuntu/stock-platform/training/venv/bin/python predict_morning.py ) >> /home/ubuntu/stock-platform/training/morning.log 2>&1

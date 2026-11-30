@@ -53,6 +53,18 @@ INDEX_CANDIDATE_COLUMNS = [
     "beta_nifty_60",       # 60-day beta of the stock's daily return to NIFTY
 ]
 
+# Known at 9:20 IST on the trading day itself (intraday_prices), for the
+# morning model. Built by build_intraday_dataset.py / predict_morning.py, not
+# by compute_features.
+MORNING_COLUMNS = [
+    "gap_0915",             # official open vs yesterday's close
+    "move_0920",            # 9:20 price vs the open
+    "gap_to_0920",          # 9:20 price vs yesterday's close
+    "volume_first5_ratio",  # 9:15-9:20 volume / 20-day average daily volume
+    "market_gap_0915",      # average gap_0915 of all stocks that morning
+    "market_move_0920",     # average move_0920 of all stocks that morning
+]
+
 TRADED_VALUE_COLUMN = "traded_value_20"
 
 FEATURE_SETS = {
@@ -61,6 +73,9 @@ FEATURE_SETS = {
     "v3": FEATURE_COLUMNS + STOCK_CANDIDATE_COLUMNS + MARKET_CANDIDATE_COLUMNS + TREND_CANDIDATE_COLUMNS,
     "v4": FEATURE_COLUMNS + STOCK_CANDIDATE_COLUMNS + MARKET_CANDIDATE_COLUMNS + TREND_CANDIDATE_COLUMNS
           + INDEX_CANDIDATE_COLUMNS,
+    # v3 + what is known at 9:20 on the day (morning horizon only).
+    "v3m": FEATURE_COLUMNS + STOCK_CANDIDATE_COLUMNS + MARKET_CANDIDATE_COLUMNS + TREND_CANDIDATE_COLUMNS
+           + MORNING_COLUMNS,
 }
 
 

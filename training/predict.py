@@ -60,7 +60,11 @@ def predict_for_target(horizon, target, as_of, predicted_at):
     if latest_per_symbol.empty:
         print(f"  nothing to score for {horizon}/{target}")
         return
+    score_and_write(model_row, latest_per_symbol, horizon, target, predicted_at)
 
+
+def score_and_write(model_row, latest_per_symbol, horizon, target, predicted_at):
+    """Scores one row per symbol with the model and writes `predictions`."""
     columns = FEATURE_SETS[model_row["feature_set_version"]]
     model = joblib.load(model_row["artifact_path"])
     X = latest_per_symbol[columns]
