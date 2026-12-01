@@ -11,7 +11,7 @@ const db = require("../config/db");
 const { getMorningPicks } = require("../services/morningPicks.service");
 const { renderIntradayPng } = require("../services/picksImage");
 const { addValuation } = require("../services/valuation");
-const { addRecentMoves } = require("../services/recentMoves");
+const { addRecentMoves, addDayChange } = require("../services/recentMoves");
 
 const OUT_DIR = path.resolve(__dirname, "..", "daily-picks");
 const SITE = "https://stockml.duckdns.org/morning-picks";
@@ -45,11 +45,12 @@ async function main() {
     const evening = await getMorningPicks({ source: "eod" });
     const prevSession = evening.tradeDay === today ? evening.day : null; // for the last 1h / 2h moves
     for (const [picks, label, key] of [
-        [evening.tradeDay === today ? evening : null, "Evening model", "evening"],
+        [evening.tradeDay === today ? evening : null, "Model: evening close", "evening"],
     ]) {
         if (!picks || !picks.long.length) continue;
         const rows = [...picks.long, ...picks.short];
         if (prevSession) await addRecentMoves(rows, prevSession).catch(() => {});
+        if (prevSession) await addDayChange(rows, prevSession).catch(() => {});
         await addValuation(rows).catch(() => {});
         images.push({ key, label, picks, png: renderIntradayPng(picks, label) });
     }

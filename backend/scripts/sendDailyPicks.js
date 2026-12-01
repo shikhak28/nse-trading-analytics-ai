@@ -12,7 +12,7 @@ require("dotenv").config({ path: path.resolve(__dirname, "..", "..", ".env"), ov
 const db = require("../config/db");
 const { getDailyPicks, pipelineDone } = require("../services/dailyPicks.service");
 const { renderPicksPngs } = require("../services/picksImage");
-const { addRecentMoves } = require("../services/recentMoves");
+const { addRecentMoves, addDayChange } = require("../services/recentMoves");
 const { addValuation } = require("../services/valuation");
 
 const OUT_DIR = path.resolve(__dirname, "..", "daily-picks");
@@ -55,6 +55,7 @@ async function main() {
     const picks = await getDailyPicks({ day, n: 5 });
     const listRows = [...picks.up4, ...picks.up2, ...picks.positive];
     await addRecentMoves(listRows, day);
+    await addDayChange(listRows, day);
     await addValuation(listRows).catch((err) => console.error(`[daily-picks] no P/E: ${err.message}`));
     // One image per list; whatsapp.js leaves a gap between them. The intraday
     // lists go out at 13:25 KST with the 9:20 prices (sendMorningPicks.js).

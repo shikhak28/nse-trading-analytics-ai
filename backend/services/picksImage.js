@@ -5,7 +5,7 @@ const { Resvg } = require("@resvg/resvg-js");
 // several images in a row, phones often show only the first and leave the
 // rest on "Waiting for this message".
 
-const W = 1500;
+const W = 1720;
 const PAD = 48;
 const ROW = 46;
 const FONT = "DejaVu Sans, Noto Sans, Arial, sans-serif";
@@ -50,7 +50,7 @@ function toPng(parts, height) {
  * [{ head, x, anchor, cell: (row, i) => [string, styleOptions] }].
  * Returns { svg, y } with y just below the table.
  */
-function table(y, cols, rows, empty = "No stock passed today.") {
+function table(y, cols, rows, empty = "No stock met the threshold today.") {
     const out = [];
     cols = cols.filter(Boolean);
     for (const c of cols) out.push(text(c.x, y + 30, c.head.toUpperCase(), { size: 19, weight: 700, fill: C.muted, anchor: c.anchor }));
@@ -89,6 +89,14 @@ const colMoves = (x) => ({
     cell: (r) => [[[pct1(r.move1h), moveFill(r.move1h)], [" / ", C.muted], [pct1(r.move2h), moveFill(r.move2h)]], { size: 24 }],
 });
 
+// Last close with that session's % change, as "₹34.61  +5.0%".
+const colClose = (x, head = "Last close") => ({
+    head,
+    x,
+    anchor: "end",
+    cell: (r) => [r.dayChange == null ? [[money(r.lastClose), C.muted]] : [[money(r.lastClose), C.muted], ["  ", C.muted], [pct1(r.dayChange), moveFill(r.dayChange)]], { size: 24 }],
+});
+
 // Next-day lists: #, stock, chance, expected, P/E, likely range, last 1h / 2h, last close.
 function listColumns(confKey, confLabel, showMoves = true) {
     return [
@@ -99,27 +107,31 @@ function listColumns(confKey, confLabel, showMoves = true) {
         colPe(810),
         colRange(1020),
         showMoves && colMoves(1250),
-        { head: "Last close", x: W - PAD - 8, anchor: "end", cell: (r) => [money(r.lastClose), { fill: C.muted }] },
+        colClose(W - PAD - 8, "Last close (day %)"),
     ];
 }
 
 const LISTS = [
-    { key: "big-jump", title: "Big jump: likely to rise 4% or more", rows: "up4", conf: "chanceUp4", label: "Chance 4%+" },
-    { key: "steady", title: "Steady rise: likely to rise 2% to 4%", rows: "up2", conf: "chanceBand", label: "Chance 2-4%" },
-    { key: "positive", title: "Positive signal", rows: "positive", conf: "chanceUp2", label: "Chance 2%+" },
+    { key: "big-jump", title: "Big Jump · probability of a 4%+ rise", rows: "up4", conf: "chanceUp4", label: "Chance 4%+" },
+    { key: "steady", title: "Steady Rise · probability of a 2–4% rise", rows: "up2", conf: "chanceBand", label: "Chance 2-4%" },
+    { key: "positive", title: "Positive Signal · probability of a 2%+ rise", rows: "positive", conf: "chanceUp2", label: "Chance 2%+" },
 ];
+const UNIVERSE = "Liquid NSE equities (₹20 Cr+ average daily turnover)";
 
 // Intraday: #, stock, model expects, open gap (after 9:15), P/E, likely range, last 1h / 2h, price.
-function intradayColumns(priceKey, priceLabel, showMoves = true, showGap = false) {
+function intradayColumns(has920, showMoves = true, showGap = false) {
     return [
         colRank,
         colStock,
-        { head: "Model expects", x: 600, anchor: "end", cell: (r) => [signed(r.expected), { size: 26, weight: 700, fill: moveFill(r.expected) }] },
-        showGap && { head: "Open gap", x: 740, anchor: "end", cell: (r) => [signed(r.openGap), { fill: moveFill(r.openGap) }] },
-        colPe(showGap ? 840 : 720),
-        colRange(showGap ? 1040 : 940),
-        showMoves && colMoves(showGap ? 1250 : 1200),
-        { head: priceLabel, x: W - PAD - 8, anchor: "end", cell: (r) => [money(r[priceKey]), { fill: C.muted }] },
+        { head: "Model expects", x: 580, anchor: "end", cell: (r) => [signed(r.expected), { size: 26, weight: 700, fill: moveFill(r.expected) }] },
+        showGap && { head: "Open gap", x: 710, anchor: "end", cell: (r) => [signed(r.openGap), { fill: moveFill(r.openGap) }] },
+        colPe(showGap ? 800 : 720),
+        colRange(showGap ? 1000 : 940),
+        showMoves && colMoves(showGap ? 1200 : 1180),
+        has920 && colClose(1500, "Last close (day %)"),
+        has920
+            ? { head: "9:20 price", x: W - PAD - 8, anchor: "end", cell: (r) => [money(r.entry), { fill: C.ink }] }
+            : colClose(W - PAD - 8, "Last close (day %)"),
     ];
 }
 
@@ -129,10 +141,10 @@ function intradayBlock(y, picks) {
     const has920 = [...picks.long, ...picks.short].every((r) => r.entry != null);
     const moves = hasMoves([...picks.long, ...picks.short]);
     const gap = [...picks.long, ...picks.short].some((r) => r.openGap != null);
-    const cols = has920 ? intradayColumns("entry", "9:20 price", moves, gap) : intradayColumns("lastClose", "Last close", moves, gap);
+    const cols = intradayColumns(has920, moves, gap);
     for (const [title, hint, color, rows] of [
-        ["Buy", "Expected to rise: buy at 9:20, sell by 3:14", C.up, picks.long],
-        ["Short", "Expected to fall: sell at 9:20, buy back by 3:14", C.down, picks.short],
+        ["Long", "Expected to rise · buy at 9:20, exit by 3:14", C.up, picks.long],
+        ["Short", "Expected to fall · sell at 9:20, cover by 3:14", C.down, picks.short],
     ]) {
         out.push(`<rect x="${PAD}" y="${y + 8}" width="10" height="44" rx="3" fill="${color}"/>`);
         out.push(text(PAD + 24, y + 42, title, { size: 34, weight: 700, fill: color }));
@@ -142,6 +154,35 @@ function intradayBlock(y, picks) {
         y = t.y + 8;
     }
     return { svg: out.join(""), y };
+}
+
+// Brand bar across the top, so a picture can be shared on its own.
+const BRAND = "StockML";
+const SITE_URL = "stockml.duckdns.org";
+const BAR = 80;
+function brandBar(right) {
+    return [
+        `<rect x="0" y="0" width="${W}" height="${BAR}" fill="#10233f"/>`,
+        `<rect x="0" y="${BAR}" width="${W}" height="4" fill="#2f7de1"/>`,
+        text(PAD, 52, BRAND, { size: 34, weight: 700, fill: "#ffffff" }),
+        text(PAD + 175, 51, "NSE Market Signals", { size: 22, fill: "#a9bdd6" }),
+        text(W - PAD, 51, right, { size: 22, fill: "#d6e2f0", anchor: "end" }),
+    ].join("");
+}
+
+const DISCLAIMER = "For information only; not investment advice. Markets carry risk and past results do not guarantee future returns.";
+
+// Notes, a rule, the disclaimer and the site. Returns { svg, y } at the bottom edge.
+function footer(y, notes) {
+    const out = [`<rect x="${PAD}" y="${y + 8}" width="${W - 2 * PAD}" height="2" fill="${C.line}"/>`];
+    y += 40;
+    for (const n of notes) {
+        out.push(text(PAD, y, n, { size: 19, fill: C.muted }));
+        y += 28;
+    }
+    out.push(text(PAD, y + 4, DISCLAIMER, { size: 18, fill: "#8794a3" }));
+    out.push(text(W - PAD, y + 4, SITE_URL, { size: 19, weight: 700, fill: C.accent, anchor: "end" }));
+    return { svg: out.join(""), y: y + 4 + PAD - 8 };
 }
 
 function heading(y, title, subtitle) {
@@ -189,9 +230,14 @@ function renderReportPng(picks, intraday) {
 function renderPicksPngs(picks) {
     return LISTS.map((list) => {
         const rows = picks[list.rows] || [];
-        const b = heading(PAD, list.title, `Next trading day · made after close on ${formatDay(picks.day)} · liquid stocks`);
+        const bar = brandBar(`Prepared after close · ${formatDay(picks.day)}`);
+        const b = heading(BAR + 24, list.title, `For the next trading session · ${UNIVERSE}`);
         const t = table(b.y, listColumns(list.conf, list.label, hasMoves(rows)), rows);
-        return { key: list.key, title: list.title, count: rows.length, png: toPng([b.svg, t.svg], t.y + PAD - 24) };
+        const f = footer(t.y, [
+            "Expected: model's estimate of the next-session move. Likely range: expected move ± the stock's typical daily move (about 2 in 3 sessions fall inside).",
+            "Last 1h / 2h: price change in the final one and two hours of the session. Day %: change at the close vs the previous close.",
+        ]);
+        return { key: list.key, title: list.title, count: rows.length, png: toPng([bar, b.svg, t.svg, f.svg], f.y) };
     });
 }
 
@@ -201,10 +247,14 @@ function renderPicksPngs(picks) {
  * @param {string} label e.g. "9:20 model (test)" or "Evening model"
  */
 function renderIntradayPng(picks, label) {
-    const b = heading(PAD, `Intraday picks · ${formatDay(picks.tradeDay)}`, `${label} · liquid stocks · enter 9:20, close by 3:14 · test only, not advice`);
+    const bar = brandBar(`Intraday · ${formatDay(picks.tradeDay)}`);
+    const b = heading(BAR + 24, `Intraday Watchlist · ${formatDay(picks.tradeDay)}`, `${label} · ${UNIVERSE} · entry 9:20 IST, exit by 3:14 IST`);
     const t = intradayBlock(b.y, picks);
-    const note = text(PAD, t.y + 16, "Model expects: guess of the 9:20 to 3:14 move, before ~0.10% cost. Open gap: 9:15 open vs last close. Likely range: ± typical 9:20 to 3:14 move.", { size: 18, fill: C.muted });
-    return toPng([b.svg, t.svg, note], t.y + 16 + PAD);
+    const f = footer(t.y - 8, [
+        "Model expects: estimated 9:20 to 3:14 move, before about 0.10% trading cost. Open gap: 9:15 open vs the previous close.",
+        "Likely range: expected move ± the stock's typical 9:20 to 3:14 move. Last 1h / 2h and Day %: the previous session.",
+    ]);
+    return toPng([bar, b.svg, t.svg, f.svg], f.y);
 }
 
 module.exports = { renderReportPng, renderPicksPngs, renderIntradayPng };

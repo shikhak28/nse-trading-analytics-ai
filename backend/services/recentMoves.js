@@ -44,4 +44,28 @@ async function addRecentMoves(rows, day) {
     return rows;
 }
 
-module.exports = { getRecentMoves, addRecentMoves };
+/**
+ * Adds dayChange (% move of the last session, close vs the close before) to
+ * each row, from the daily candles up to IST date `day`, in place.
+ */
+async function addDayChange(rows, day) {
+    const symbols = [...new Set(rows.map((r) => r.symbol))];
+    if (!symbols.length || !day) return rows;
+    const { rows: found } = await db.query(
+        `SELECT symbol, (array_agg(close::float8 ORDER BY candle_timestamp DESC))[1:2] AS closes
+         FROM historical_prices
+         WHERE interval = 'day' AND exchange = 'NSE' AND symbol = ANY($1)
+           AND candle_timestamp >= $2::date - interval '15 days'
+           AND (candle_timestamp + interval '330 minutes')::date <= $2::date
+         GROUP BY symbol`,
+        [symbols, day]
+    );
+    const bySymbol = new Map(found.map((r) => [r.symbol, r.closes]));
+    for (const r of rows) {
+        const [last, prev] = bySymbol.get(r.symbol) || [];
+        r.dayChange = pct(last, prev);
+    }
+    return rows;
+}
+
+module.exports = { getRecentMoves, addRecentMoves, addDayChange };
