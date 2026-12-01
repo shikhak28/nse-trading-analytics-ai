@@ -1,6 +1,6 @@
-// Sends today's intraday picks (buy top 5, short bottom 5) on WhatsApp as one
-// image, once a day, right after training/predict_morning.py. Only the 9:20
-// model; the evening model's list is in the 11:00 KST message.
+// Sends today's intraday picks (buy top 5, short bottom 5) from the evening
+// model, with today's 9:20 prices, on WhatsApp at 13:25 KST / 9:55 IST as one
+// image, once a day.
 //   node scripts/sendMorningPicks.js
 //   node scripts/sendMorningPicks.js --dry-run   only print the message
 // Recipients: WHATSAPP_TO in .env, as for sendDailyPicks.js.
@@ -11,6 +11,7 @@ const db = require("../config/db");
 const { getMorningPicks } = require("../services/morningPicks.service");
 const { renderIntradayPng } = require("../services/picksImage");
 const { addValuation } = require("../services/valuation");
+const { addRecentMoves } = require("../services/recentMoves");
 
 const OUT_DIR = path.resolve(__dirname, "..", "daily-picks");
 const SITE = "https://stockml.duckdns.org/morning-picks";
@@ -37,21 +38,30 @@ async function main() {
     const marker = path.join(OUT_DIR, `${today}.morning.sent`);
     if (!dryRun && !process.argv.includes("--to") && fs.existsSync(marker)) return;
 
-    // Only the 9:20 model (when one is in production). The evening model's
-    // intraday list goes out with the 11:00 KST message (sendDailyPicks.js).
-    const picks = await getMorningPicks({ source: "morning", day: today });
-    const label = "9:20 model (test)";
-    if (picks.day !== today || !picks.long.length) {
+    // Today's intraday list from the evening model (made last evening after
+    // the close), with today's 9:20 prices. The 9:20 model's list stays on the
+    // website only (Morning Picks page) while it is a test.
+    const images = [];
+    const evening = await getMorningPicks({ source: "eod" });
+    const prevSession = evening.tradeDay === today ? evening.day : null; // for the last 1h / 2h moves
+    for (const [picks, label, key] of [
+        [evening.tradeDay === today ? evening : null, "Evening model", "evening"],
+    ]) {
+        if (!picks || !picks.long.length) continue;
+        const rows = [...picks.long, ...picks.short];
+        if (prevSession) await addRecentMoves(rows, prevSession).catch(() => {});
+        await addValuation(rows).catch(() => {});
+        images.push({ key, label, picks, png: renderIntradayPng(picks, label) });
+    }
+    if (!images.length) {
         console.log(`[morning-picks] no intraday picks for ${today}`);
         return;
     }
-    await addValuation([...picks.long, ...picks.short]).catch(() => {});
-    const png = renderIntradayPng(picks, label);
     fs.mkdirSync(OUT_DIR, { recursive: true });
-    fs.writeFileSync(path.join(OUT_DIR, `${today}-morning.png`), png);
+    for (const img of images) fs.writeFileSync(path.join(OUT_DIR, `${today}-intraday-${img.key}.png`), img.png);
     if (dryRun) {
-        console.log(format(picks));
-        console.log(`[morning-picks] wrote ${path.join(OUT_DIR, `${today}-morning.png`)}`);
+        for (const img of images) console.log(format(img.picks));
+        console.log(`[morning-picks] wrote ${images.map((i) => `${today}-intraday-${i.key}.png`).join(", ")} in ${OUT_DIR}`);
         return;
     }
 
@@ -60,7 +70,8 @@ async function main() {
     const numbers = (testTo || process.env.WHATSAPP_TO || "").split(",").map((s) => s.trim()).filter(Boolean);
     if (!numbers.length) throw new Error("WHATSAPP_TO is not set in .env");
     const { sendMessages } = require("../services/whatsapp");
-    const { sent, failed } = await sendMessages(numbers, [{ png, caption: `Intraday picks (${today}, ${label}) ${SITE}` }]);
+    const messages = images.map((img) => ({ png: img.png, caption: `Intraday ${today}, ${img.label}: buy at 9:20, close by 3:14. ${SITE}` }));
+    const { sent, failed } = await sendMessages(numbers, messages);
     if (!testTo) fs.writeFileSync(marker, `${new Date().toISOString()} sent=${sent.join(",")} failed=${failed.map((f) => f.number).join(",")}\n`);
     for (const f of failed) console.error(`[morning-picks] could not send to ${f.number}: ${f.error}`);
     console.log(`[morning-picks] ${today}: sent to ${sent.length} number(s)`);

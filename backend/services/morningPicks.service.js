@@ -72,7 +72,7 @@ async function getMorningPicks({ day, source } = {}) {
            ORDER BY exchange, symbol, predicted_at DESC
          )
          SELECT p.exchange, p.symbol, c.company_name, p.score,
-                ip.px_0920::float8 AS entry, ip.px_1514::float8 AS exit,
+                ip.px_0920::float8 AS entry, ip.px_1514::float8 AS exit, ip.open_0915::float8 AS open_0915,
                 (SELECT stddev_samp(h.px_1514 / NULLIF(h.px_0920, 0) - 1)::float8 FROM (
                    SELECT px_0920, px_1514 FROM intraday_prices h2
                    WHERE h2.exchange = p.exchange AND h2.symbol = p.symbol AND h2.trade_date < $4::date
@@ -109,6 +109,8 @@ async function getMorningPicks({ day, source } = {}) {
             entry: r.entry,
             exit: r.exit,
             lastClose: r.last_close,
+            // Gap at the 9:15 open vs the last close, in %.
+            openGap: r.open_0915 && r.last_close ? pct(r.open_0915 / r.last_close - 1) : null,
             result: move == null ? null : pct(side * move - COST),
         };
     };

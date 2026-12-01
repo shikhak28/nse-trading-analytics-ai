@@ -109,15 +109,16 @@ const LISTS = [
     { key: "positive", title: "Positive signal", rows: "positive", conf: "chanceUp2", label: "Chance 2%+" },
 ];
 
-// Intraday: #, stock, model expects, P/E, likely range, last 1h / 2h, price.
-function intradayColumns(priceKey, priceLabel, showMoves = true) {
+// Intraday: #, stock, model expects, open gap (after 9:15), P/E, likely range, last 1h / 2h, price.
+function intradayColumns(priceKey, priceLabel, showMoves = true, showGap = false) {
     return [
         colRank,
         colStock,
-        { head: "Model expects", x: 620, anchor: "end", cell: (r) => [signed(r.expected), { size: 26, weight: 700, fill: moveFill(r.expected) }] },
-        colPe(740),
-        colRange(960),
-        showMoves && colMoves(1200),
+        { head: "Model expects", x: 600, anchor: "end", cell: (r) => [signed(r.expected), { size: 26, weight: 700, fill: moveFill(r.expected) }] },
+        showGap && { head: "Open gap", x: 740, anchor: "end", cell: (r) => [signed(r.openGap), { fill: moveFill(r.openGap) }] },
+        colPe(showGap ? 840 : 720),
+        colRange(showGap ? 1040 : 940),
+        showMoves && colMoves(showGap ? 1250 : 1200),
         { head: priceLabel, x: W - PAD - 8, anchor: "end", cell: (r) => [money(r[priceKey]), { fill: C.muted }] },
     ];
 }
@@ -127,7 +128,8 @@ function intradayBlock(y, picks) {
     // Before 9:20 (the morning report) there is no 9:20 price yet: show the last close.
     const has920 = [...picks.long, ...picks.short].every((r) => r.entry != null);
     const moves = hasMoves([...picks.long, ...picks.short]);
-    const cols = has920 ? intradayColumns("entry", "9:20 price", moves) : intradayColumns("lastClose", "Last close", moves);
+    const gap = [...picks.long, ...picks.short].some((r) => r.openGap != null);
+    const cols = has920 ? intradayColumns("entry", "9:20 price", moves, gap) : intradayColumns("lastClose", "Last close", moves, gap);
     for (const [title, hint, color, rows] of [
         ["Buy", "Expected to rise: buy at 9:20, sell by 3:14", C.up, picks.long],
         ["Short", "Expected to fall: sell at 9:20, buy back by 3:14", C.down, picks.short],
@@ -201,7 +203,7 @@ function renderPicksPngs(picks) {
 function renderIntradayPng(picks, label) {
     const b = heading(PAD, `Intraday picks · ${formatDay(picks.tradeDay)}`, `${label} · liquid stocks · enter 9:20, close by 3:14 · test only, not advice`);
     const t = intradayBlock(b.y, picks);
-    const note = text(PAD, t.y + 16, "Model expects: guess of the 9:20 to 3:14 move, before ~0.10% cost. Likely range: ± the stock's typical 9:20 to 3:14 move.", { size: 18, fill: C.muted });
+    const note = text(PAD, t.y + 16, "Model expects: guess of the 9:20 to 3:14 move, before ~0.10% cost. Open gap: 9:15 open vs last close. Likely range: ± typical 9:20 to 3:14 move.", { size: 18, fill: C.muted });
     return toPng([b.svg, t.svg, note], t.y + 16 + PAD);
 }
 

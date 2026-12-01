@@ -11,8 +11,7 @@ const path = require("path");
 require("dotenv").config({ path: path.resolve(__dirname, "..", "..", ".env"), override: true });
 const db = require("../config/db");
 const { getDailyPicks, pipelineDone } = require("../services/dailyPicks.service");
-const { renderPicksPngs, renderIntradayPng } = require("../services/picksImage");
-const { getMorningPicks } = require("../services/morningPicks.service");
+const { renderPicksPngs } = require("../services/picksImage");
 const { addRecentMoves } = require("../services/recentMoves");
 const { addValuation } = require("../services/valuation");
 
@@ -57,17 +56,9 @@ async function main() {
     const listRows = [...picks.up4, ...picks.up2, ...picks.positive];
     await addRecentMoves(listRows, day);
     await addValuation(listRows).catch((err) => console.error(`[daily-picks] no P/E: ${err.message}`));
-    // Intraday list from the evening model (buy 5 / short 5, enter 9:20, exit 3:14).
-    let intraday = await getMorningPicks({ source: "eod", day });
-    if (intraday.day === day && intraday.long.length) {
-        await addRecentMoves([...intraday.long, ...intraday.short], day);
-        await addValuation([...intraday.long, ...intraday.short]).catch(() => {});
-    }
-    else intraday = null;
-    // One image per list, then the intraday one; whatsapp.js leaves a gap between them.
+    // One image per list; whatsapp.js leaves a gap between them. The intraday
+    // lists go out at 13:25 KST with the 9:20 prices (sendMorningPicks.js).
     const images = renderPicksPngs(picks);
-    if (intraday) images.push({ key: "intraday", title: "Intraday: buy 5 / short 5", count: intraday.long.length + intraday.short.length,
-                                png: renderIntradayPng(intraday, "Evening model") });
     fs.mkdirSync(OUT_DIR, { recursive: true });
     for (const img of images) fs.writeFileSync(path.join(OUT_DIR, `${day}-${img.key}.png`), img.png);
     console.log(`[daily-picks] ${day}: wrote ${images.map((i) => `${i.key}=${i.count}`).join(", ")} in ${OUT_DIR}`);
