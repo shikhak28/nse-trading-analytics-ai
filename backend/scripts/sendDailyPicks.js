@@ -12,6 +12,7 @@ require("dotenv").config({ path: path.resolve(__dirname, "..", "..", ".env"), ov
 const db = require("../config/db");
 const { getDailyPicks, pipelineDone } = require("../services/dailyPicks.service");
 const { renderPicksPngs } = require("../services/picksImage");
+const { nextTradingDay } = require("../services/morningPicks.service");
 const { addRecentMoves, addDayChange } = require("../services/recentMoves");
 const { addValuation } = require("../services/valuation");
 
@@ -53,6 +54,7 @@ async function main() {
     }
 
     const picks = await getDailyPicks({ day, n: 5 });
+    picks.forDay = nextTradingDay(day); // the session the prediction is for
     const listRows = [...picks.up4, ...picks.up2, ...picks.positive];
     await addRecentMoves(listRows, day);
     await addDayChange(listRows, day);
@@ -70,7 +72,8 @@ async function main() {
     const numbers = (testTo || process.env.WHATSAPP_TO || "").split(",").map((s) => s.trim()).filter(Boolean);
     if (!numbers.length) throw new Error("WHATSAPP_TO is not set in .env");
     const { sendImages } = require("../services/whatsapp");
-    const messages = images.map((img) => ({ png: img.png, caption: `${img.title} (${day})` }));
+    const forDayText = new Date(`${picks.forDay}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+    const messages = images.map((img) => ({ png: img.png, caption: `${img.title} · prediction for ${forDayText}` }));
     const { sent, failed } = await sendImages(numbers, messages);
     if (!testTo) fs.writeFileSync(marker, `${new Date().toISOString()} sent=${sent.join(",")} failed=${failed.map((f) => f.number).join(",")}\n`);
     for (const f of failed) console.error(`[daily-picks] ${day}: could not send to ${f.number}: ${f.error}`);

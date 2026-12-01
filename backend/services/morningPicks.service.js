@@ -147,4 +147,4 @@ async function getPaperTrades() {
     return { strategies: Object.values(strategies) };
 }
 
-module.exports = { getMorningPicks, getPaperTrades, SOURCES };
+module.exports = { getMorningPicks, getPaperTrades, nextTradingDay, SOURCES };

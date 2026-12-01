@@ -71,7 +71,7 @@ async function main() {
     const numbers = (testTo || process.env.WHATSAPP_TO || "").split(",").map((s) => s.trim()).filter(Boolean);
     if (!numbers.length) throw new Error("WHATSAPP_TO is not set in .env");
     const { sendMessages } = require("../services/whatsapp");
-    const messages = images.map((img) => ({ png: img.png, caption: `Intraday ${today}, ${img.label}: buy at 9:20, close by 3:14. ${SITE}` }));
+    const messages = images.map((img) => ({ png: img.png, caption: `Intraday watchlist · prediction for ${new Date(`${today}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })} · ${SITE}` }));
     const { sent, failed } = await sendMessages(numbers, messages);
     if (!testTo) fs.writeFileSync(marker, `${new Date().toISOString()} sent=${sent.join(",")} failed=${failed.map((f) => f.number).join(",")}\n`);
     for (const f of failed) console.error(`[morning-picks] could not send to ${f.number}: ${f.error}`);

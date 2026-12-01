@@ -230,8 +230,10 @@ function renderReportPng(picks, intraday) {
 function renderPicksPngs(picks) {
     return LISTS.map((list) => {
         const rows = picks[list.rows] || [];
-        const bar = brandBar(`Prepared after close · ${formatDay(picks.day)}`);
-        const b = heading(BAR + 24, list.title, `For the next trading session · ${UNIVERSE}`);
+        // Say which day the prediction is for (the next session), not when it was made.
+        const forDay = formatDay(picks.forDay || picks.day);
+        const bar = brandBar(`Prediction for ${forDay}`);
+        const b = heading(BAR + 24, list.title, `Prediction for ${forDay} · ${UNIVERSE}`);
         const t = table(b.y, listColumns(list.conf, list.label, hasMoves(rows)), rows);
         const f = footer(t.y, [
             "Expected: model's estimate of the next-session move. Likely range: expected move ± the stock's typical daily move (about 2 in 3 sessions fall inside).",
@@ -247,7 +249,7 @@ function renderPicksPngs(picks) {
  * @param {string} label e.g. "9:20 model (test)" or "Evening model"
  */
 function renderIntradayPng(picks, label) {
-    const bar = brandBar(`Intraday · ${formatDay(picks.tradeDay)}`);
+    const bar = brandBar(`Prediction for ${formatDay(picks.tradeDay)}`);
     const b = heading(BAR + 24, `Intraday Watchlist · ${formatDay(picks.tradeDay)}`, `${label} · ${UNIVERSE} · entry 9:20 IST, exit by 3:14 IST`);
     const t = intradayBlock(b.y, picks);
     const f = footer(t.y - 8, [
