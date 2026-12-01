@@ -33,6 +33,18 @@ async function lib() {
     return baileys;
 }
 
+// WhatsApp refuses an old client version with 405 "Connection Failure". The
+// version Baileys ships (and fetchLatestBaileysVersion, read from Baileys'
+// repo) lags behind; the live one comes from web.whatsapp.com itself.
+async function waVersion(fetchLatestWaWebVersion, fetchLatestBaileysVersion) {
+    for (const fetch of [fetchLatestWaWebVersion, fetchLatestBaileysVersion]) {
+        if (typeof fetch !== "function") continue;
+        const result = await fetch({}).catch(() => null);
+        if (result?.version) return result.version;
+    }
+    return undefined; // Baileys' own default
+}
+
 function silentLogger() {
     const noop = () => {};
     const logger = { level: "silent", trace: noop, debug: noop, info: noop, warn: noop, error: noop, fatal: noop };
@@ -46,7 +58,8 @@ function silentLogger() {
  * calls `onPairingCode(code)` with the code to type in on the phone.
  */
 async function connect({ pairPhone, onPairingCode, getMessage } = {}) {
-    const { default: makeWASocket, useMultiFileAuthState, fetchLatestBaileysVersion, Browsers, DisconnectReason } = await lib();
+    const { default: makeWASocket, useMultiFileAuthState, fetchLatestWaWebVersion, fetchLatestBaileysVersion, Browsers, DisconnectReason } =
+        await lib();
     fs.mkdirSync(AUTH_DIR, { recursive: true, mode: 0o700 });
 
     const deadline = Date.now() + (pairPhone ? 5 * 60 * 1000 : CONNECT_TIMEOUT_MS);
@@ -58,7 +71,7 @@ async function connect({ pairPhone, onPairingCode, getMessage } = {}) {
         if (!state.creds.registered && !pairPhone) {
             throw new Error("WhatsApp is not linked yet. Run: node scripts/whatsappLink.js <your number with country code>");
         }
-        const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }));
+        const version = await waVersion(fetchLatestWaWebVersion, fetchLatestBaileysVersion);
         const sock = makeWASocket({
             version,
             auth: state,
