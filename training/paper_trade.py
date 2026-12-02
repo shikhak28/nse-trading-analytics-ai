@@ -87,7 +87,7 @@ def run_strategy(name, horizon, target, first_day, same_day, companies, holidays
         df = preds.merge(prices, on=["exchange", "symbol"])
         df = df[[(e, s) in liquid for e, s in zip(df["exchange"], df["symbol"])]]
         df = df[~df["symbol"].str.contains("-")]  # EQ series only (BE/SM can't be traded intraday)
-        df = df[~[bool(FUND.search(f"{s} {companies.get(s, '')}")) for s in df["symbol"]]]
+        df = df[[not FUND.search(f"{s} {companies.get(s, '')}") for s in df["symbol"]]]
         df = df[(df["exit"] / df["entry"] - 1).abs() <= 0.2]
         if len(df) < 2 * N:
             print(f"  {name}: {pday} -> {tday}: only {len(df)} tradable stocks, skipped")
