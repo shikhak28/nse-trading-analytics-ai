@@ -85,6 +85,9 @@ def run_strategy(name, horizon, target, first_day, same_day, companies, holidays
         )
         liquid = liquid_symbols(pday)
         df = preds.merge(prices, on=["exchange", "symbol"])
+        if df.empty:  # no 9:20 / 3:14 prices that day; df[[]] would drop every column
+            print(f"  {name}: {pday} -> {tday}: no prices, skipped")
+            continue
         df = df[[(e, s) in liquid for e, s in zip(df["exchange"], df["symbol"])]]
         df = df[~df["symbol"].str.contains("-")]  # EQ series only (BE/SM can't be traded intraday)
         df = df[[not FUND.search(f"{s} {companies.get(s, '')}") for s in df["symbol"]]]
