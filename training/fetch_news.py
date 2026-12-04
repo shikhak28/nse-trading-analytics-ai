@@ -33,7 +33,7 @@ UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, 
 
 GEMINI_API = "https://generativelanguage.googleapis.com/v1beta/models"
 GEMINI_MODELS = ["gemini-3.5-flash", "gemini-3.8-flash", "gemini-3.7-flash"]  # as backend/services/gemini.js
-BATCH = 40              # headlines per Gemini call
+BATCH = 100             # headlines per Gemini call
 GEMINI_PAUSE_S = 7      # free tier allows ~10 calls a minute
 EVENT_TYPES = ["results", "order", "rating", "corporate_action", "fund_raising", "management",
                "legal", "deal", "price_move", "sector", "other"]
@@ -197,7 +197,7 @@ def ask_gemini(lines, key):
     raise RuntimeError(last or "no Gemini model answered")
 
 
-def classify(max_calls=150):
+def classify(max_calls=120):
     key = os.environ.get("GEMINI_API_KEY")
     if not key:
         print("classify: GEMINI_API_KEY not set, skipped")
