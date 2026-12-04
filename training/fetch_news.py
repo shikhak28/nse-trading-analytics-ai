@@ -28,13 +28,17 @@ import db
 from fetch_pe import LIQUID_SQL
 
 DAYS_BACK = 3
-GOOGLE_PAUSE_S = 0.6
+GOOGLE_PAUSE_S = 2.0     # Google News answers 429 to faster runs
+GOOGLE_COOLDOWN_S = 90  # after a 429: wait, then go on
+GOOGLE_MAX_REFUSALS = 3
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36"}
 
 GEMINI_API = "https://generativelanguage.googleapis.com/v1beta/models"
 GEMINI_MODELS = ["gemini-3.5-flash", "gemini-3.8-flash", "gemini-3.7-flash"]  # as backend/services/gemini.js
 BATCH = 100             # headlines per Gemini call
 GEMINI_PAUSE_S = 7      # free tier allows ~10 calls a minute
+GEMINI_BUSY_WAIT_S = 45 # all models busy (503/429): wait and try again
+GEMINI_BUSY_TRIES = 4
 EVENT_TYPES = ["results", "order", "rating", "corporate_action", "fund_raising", "management",
                "legal", "deal", "price_move", "sector", "other"]
 
@@ -103,22 +107,28 @@ def from_google(name, since):
 
 def fetch(symbols):
     since = datetime.now(timezone.utc) - timedelta(days=DAYS_BACK)
-    rows, google_ok, counts = [], True, {"yahoo": 0, "google": 0}
+    rows, refusals, counts = [], 0, {"yahoo": 0, "google": 0}
     for symbol, name in stocks(symbols):
         found = []
         try:
             found += from_yahoo(symbol, since)
         except Exception:  # noqa: BLE001 - unofficial source, skip the stock
             pass
-        if google_ok:
-            try:
-                found += from_google(name, since)
-            except requests.HTTPError as err:
-                if err.response is not None and err.response.status_code in (429, 503):
-                    print(f"  Google News refused ({err.response.status_code}); no more Google this run")
-                    google_ok = False
-            except Exception:  # noqa: BLE001
-                pass
+        if refusals < GOOGLE_MAX_REFUSALS:
+            for attempt in (1, 2):
+                try:
+                    found += from_google(name, since)
+                    break
+                except requests.HTTPError as err:
+                    if err.response is None or err.response.status_code not in (429, 503):
+                        break
+                    refusals += 1
+                    if refusals >= GOOGLE_MAX_REFUSALS:
+                        print(f"  Google News refused {refusals} times; no more Google this run (stopped at {symbol})")
+                        break
+                    time.sleep(GOOGLE_COOLDOWN_S)
+                except Exception:  # noqa: BLE001
+                    break
             time.sleep(GOOGLE_PAUSE_S)
         seen = set()
         for source, title, url, publisher, published in found:
@@ -216,10 +226,16 @@ def classify(max_calls=120):
             break
         chunk = df.iloc[start:start + BATCH]
         lines = [f"{r.id} | {r.symbol} | {clean_name(r.name)} | {r.title}" for r in chunk.itertuples()]
-        try:
-            answers, model = ask_gemini(lines, key)
-        except Exception as err:  # noqa: BLE001
-            print(f"classify: stopped, {err}")
+        answers = None
+        for attempt in range(GEMINI_BUSY_TRIES):
+            try:
+                answers, model = ask_gemini(lines, key)
+                break
+            except Exception as err:  # noqa: BLE001
+                last_err = err
+                time.sleep(GEMINI_BUSY_WAIT_S)
+        if answers is None:
+            print(f"classify: stopped, {last_err}")
             break
         calls += 1
         ids = set(chunk["id"])
