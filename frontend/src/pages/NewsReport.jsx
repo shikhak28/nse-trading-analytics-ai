@@ -74,12 +74,14 @@ function ScoreBadge({ score }) {
   return <span className={`inline-block rounded-md px-2 py-0.5 text-sm font-semibold ${cls}`}>{score > 0 ? `+${score}` : score}</span>;
 }
 
-function SupportTag({ support, hasNews }) {
+function SupportTag({ support, score, modelView }) {
   if (support === "supports")
     return <span className="rounded-md bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200">✅ News supports</span>;
   if (support === "against")
     return <span className="rounded-md bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-900 dark:text-amber-200">⚠️ News against</span>;
-  return <span className="text-xs text-slate-400">{hasNews ? "Neutral news" : "No news"}</span>;
+  if (score == null) return <span className="text-xs text-slate-400">No news</span>;
+  if (score === 0) return <span className="text-xs text-slate-400">Mixed / neutral news</span>;
+  return <span className="text-xs text-slate-400">{modelView ? "" : "Model: no clear view"}</span>;
 }
 
 function Headlines({ items }) {
@@ -172,14 +174,14 @@ const scoreCol = {
   key: "score",
   head: "News score",
   right: true,
-  tip: "Good headlines add 1–3, bad ones take away 1–3 (by how big the news is). Only news about the company itself.",
+  tip: "The 3 biggest good headlines add 1–3 each, the 3 biggest bad ones take away 1–3 each, so −9 to +9. Only news about the company itself.",
   cell: (r) => <ScoreBadge score={r.newsScore} />,
 };
 const supportCol = {
   key: "support",
   head: "News vs model",
   tip: "✅ news points the same way as the prediction; ⚠️ news points the other way.",
-  cell: (r) => <SupportTag support={r.support} hasNews={r.newsScore != null} />,
+  cell: (r) => <SupportTag support={r.support} score={r.newsScore} modelView={r.modelView} />,
 };
 const expectedCol = {
   key: "expected",

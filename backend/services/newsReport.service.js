@@ -10,8 +10,9 @@ const { nextTradingDay } = require("./morningPicks.service");
 // model's view. A test: the model does not use news yet; after a few months
 // of data we check whether "news supports" picks really did better.
 //
-// News score = sum over the company's own headlines of +impact (positive),
-// -impact (negative), 0 (neutral); impact is 1 small .. 3 big. Headlines that
+// News score = the impacts (1 small .. 3 big) of the company's 3 biggest
+// positive headlines minus those of its 3 biggest negative ones, so -9..+9:
+// one story repeated by ten outlets does not count ten times. Headlines that
 // only report a price move, sector news and ones not mainly about the
 // company are left out. Window: from the close before the prediction day's
 // session (15:30 IST the day before) to the open the prediction is for
@@ -20,6 +21,7 @@ const { nextTradingDay } = require("./morningPicks.service");
 const isFund = (s) => /\bETF\b|BEES\b/i.test(`${s.company_name || ""} ${s.symbol}`);
 const pct = (v) => (v == null ? null : Number((Number(v) * 100).toFixed(2)));
 const TOP_N = 5;
+const PER_SIDE = 3; // headlines counted per side in the news score
 const SENT_DIR = path.resolve(__dirname, "..", "daily-picks");
 
 /** [from, to) of the news window as SQL timestamps for prediction day `day`. */
@@ -41,8 +43,9 @@ async function newsBySymbol(day, forDay) {
     for (const r of rows) {
         let s = out.get(r.symbol);
         if (!s) out.set(r.symbol, (s = { score: 0, positive: 0, negative: 0, neutral: 0, headlines: [] }));
-        const sign = r.sentiment === "positive" ? 1 : r.sentiment === "negative" ? -1 : 0;
-        s.score += sign * r.impact;
+        // Rows come biggest impact first, so the first PER_SIDE of a side are its biggest.
+        if (r.sentiment === "positive" && s.positive < PER_SIDE) s.score += r.impact;
+        if (r.sentiment === "negative" && s.negative < PER_SIDE) s.score -= r.impact;
         s[r.sentiment] += 1;
         if (s.headlines.length < 4) {
             s.headlines.push({
@@ -59,12 +62,21 @@ async function newsBySymbol(day, forDay) {
     return out;
 }
 
-// Model direction: up when the stock has a Positive signal or a positive
-// expected move, down when the expected move is negative.
-function modelView(stock, inUpList) {
-    if (inUpList || stock?.signal === "positive" || (stock?.expected_return ?? 0) > 0) return "up";
-    if ((stock?.expected_return ?? 0) < 0) return "down";
-    return null;
+// Model direction. The expected move is below zero for most stocks most days,
+// so it is read relative to the other liquid stocks: top third "up", bottom
+// third "down", the middle no view. Stocks on the pick lists are "up".
+function viewFor(liquid) {
+    const sorted = liquid.map((s) => s.expected_return).filter((v) => v != null).sort((a, b) => a - b);
+    const low = sorted[Math.floor(sorted.length / 3)];
+    const high = sorted[Math.floor((2 * sorted.length) / 3)];
+    return (stock, inUpList) => {
+        if (inUpList || stock?.signal === "positive") return "up";
+        const v = stock?.expected_return;
+        if (v == null || !sorted.length) return null;
+        if (v >= high) return "up";
+        if (v <= low) return "down";
+        return null;
+    };
 }
 
 function support(score, view) {
@@ -115,6 +127,7 @@ async function getNewsReport({ day } = {}) {
     ]);
     const liquid = stocks.filter((s) => s.liquid && !isFund(s));
     const bySymbol = new Map(liquid.map((s) => [s.symbol, s]));
+    const modelView = viewFor(liquid);
 
     const lists = {};
     for (const [key, rows] of [["up4", picks.up4], ["up2", picks.up2], ["positive", picks.positive]]) {
