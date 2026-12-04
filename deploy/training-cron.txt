@@ -29,3 +29,5 @@
 25 4 * * 1-5 cd /home/ubuntu/stock-platform/backend && /usr/bin/node scripts/sendMorningPicks.js --to 821072646105 >> /home/ubuntu/stock-platform/training/morning.log 2>&1
 # 10:20 KST (01:20 UTC): news headlines + Gemini labels, before the 11:00 KST picks message
 20 1 * * 1-5 cd /home/ubuntu/stock-platform/training && /home/ubuntu/stock-platform/training/venv/bin/python fetch_news.py >> /home/ubuntu/stock-platform/training/news.log 2>&1
+# 01:07 KST (16:07 UTC) every night: 2 h of past Google News for the 200 most liquid stocks, then Gemini labels (until 26 weeks are done)
+7 16 * * * cd /home/ubuntu/stock-platform/training && /home/ubuntu/stock-platform/training/venv/bin/python backfill_news.py >> /home/ubuntu/stock-platform/training/news_backfill.log 2>&1
