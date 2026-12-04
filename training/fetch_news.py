@@ -35,6 +35,10 @@ UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, 
 
 GEMINI_API = "https://generativelanguage.googleapis.com/v1beta/models"
 GEMINI_MODELS = ["gemini-3.5-flash", "gemini-3.8-flash", "gemini-3.7-flash"]  # as backend/services/gemini.js
+# The free tier gives each flash model only 20 calls a day; the lite models get
+# far more. Their labels matched flash on 79% of sentiments with no
+# positive/negative flips (100-headline check, 2026-12-05). llm_model records which.
+GEMINI_LITE = ["gemini-3.1-flash-lite", "gemini-flash-lite-latest", "gemini-3.5-flash-lite"]
 BATCH = 100             # headlines per Gemini call
 GEMINI_PAUSE_S = 7      # free tier allows ~10 calls a minute
 GEMINI_BUSY_WAIT_S = 45 # all models busy (503/429): wait and try again
@@ -183,21 +187,29 @@ For every line (id | NSE symbol | company | headline) return:
 Return one object per id."""
 
 
+_out_of_quota = set()  # models that answered 429 this run: their daily quota is gone
+
+
 def ask_gemini(lines, key):
     body = {
         "contents": [{"parts": [{"text": PROMPT + "\n\n" + "\n".join(lines)}]}],
         "generationConfig": {"temperature": 0.1, "responseMimeType": "application/json", "responseSchema": SCHEMA},
     }
     first = os.environ.get("GEMINI_MODEL")
-    models = [first] + [m for m in GEMINI_MODELS if m != first] if first else GEMINI_MODELS
+    models = [first] + [m for m in GEMINI_MODELS if m != first] if first else list(GEMINI_MODELS)
+    models += [m for m in GEMINI_LITE if m not in models]
     last = None
     for model in models:
+        if model in _out_of_quota:
+            continue
         try:
             r = requests.post(f"{GEMINI_API}/{model}:generateContent", json=body,
-                              headers={"x-goog-api-key": key}, timeout=90)
+                              headers={"x-goog-api-key": key}, timeout=120)
         except requests.RequestException as err:
-            last = str(err)
+            last = f"{model}: {err.__class__.__name__}"
             continue
+        if r.status_code == 404 or (r.status_code == 429 and "PerDay" in r.text):
+            _out_of_quota.add(model)  # gone or out of today's calls: skip it for the rest of the run
         if r.status_code in (404, 429, 500, 503):
             last = f"{model}: {r.status_code}"
             continue
