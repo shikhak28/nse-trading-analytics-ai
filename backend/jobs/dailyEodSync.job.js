@@ -1,5 +1,5 @@
 const db = require("../config/db");
-const { enqueueSymbolSync } = require("../queues");
+const { enqueueSymbolSync, historicalSyncQueue } = require("../queues");
 const { syncIndices } = require("../services/indexSync.service");
 
 /**
@@ -14,6 +14,12 @@ const { syncIndices } = require("../services/indexSync.service");
  * together.
  */
 async function processDailyEodSync() {
+    // BullMQ silently skips adding a jobId that still exists, and the queue
+    // keeps the last 200 completed / 500 failed jobs. Left in place, the
+    // previous run's last ~100 symbols (W-Z) never synced again.
+    await historicalSyncQueue.clean(0, 0, "completed");
+    await historicalSyncQueue.clean(0, 0, "failed");
+
     const result = await db.query(`SELECT exchange, symbol FROM companies ORDER BY exchange ASC, symbol ASC`);
 
     for (const row of result.rows) {
