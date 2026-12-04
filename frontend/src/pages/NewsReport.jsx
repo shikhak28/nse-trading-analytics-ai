@@ -87,6 +87,29 @@ function Mix({ r }) {
   );
 }
 
+// News vs the model's view of the next session.
+function ModelCell({ r }) {
+  const view =
+    r.modelView === "up" ? (
+      <span className="text-emerald-700 dark:text-emerald-400">Model: rise</span>
+    ) : r.modelView === "down" ? (
+      <span className="text-red-700 dark:text-red-400">Model: fall</span>
+    ) : (
+      <span className="text-slate-400">Model: no clear view</span>
+    );
+  return (
+    <div className="flex flex-col gap-1 text-xs">
+      {r.support === "supports" && (
+        <span className="w-fit rounded-md bg-emerald-100 px-2 py-0.5 font-medium text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200">✅ News supports</span>
+      )}
+      {r.support === "against" && (
+        <span className="w-fit rounded-md bg-amber-100 px-2 py-0.5 font-medium text-amber-800 dark:bg-amber-900 dark:text-amber-200">⚠️ News against</span>
+      )}
+      {view}
+    </div>
+  );
+}
+
 function Headlines({ items }) {
   return (
     <ul className="space-y-1.5">
@@ -178,6 +201,13 @@ function NewsReport() {
             {data.coverage.companies} of {data.liquidCount} companies had news
           </span>
         )}
+        {data?.day && (
+          <span className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm dark:border-slate-700">
+            {data.prediction
+              ? `Model view: prediction for ${formatDay(data.prediction.forDay)} · ✅ ${data.supportCounts.supports} · ⚠️ ${data.supportCounts.against}`
+              : "Model view after the evening run"}
+          </span>
+        )}
         {data?.days?.length > 0 && (
           <select
             aria-label="News day"
@@ -258,13 +288,27 @@ function NewsReport() {
                     </th>
                     <th className="px-2 py-2 font-medium">Good · neutral · bad</th>
                     <th className="px-2 py-2 font-medium">Main news</th>
+                    {data.prediction && (
+                      <th
+                        className="px-2 py-2 font-medium"
+                        title="Our prediction for the next session. Rise / fall = the top / bottom third of liquid stocks by expected move."
+                      >
+                        News vs model <span className="text-slate-400">ⓘ</span>
+                      </th>
+                    )}
                     <th className="px-2 py-2 font-medium">Top headline</th>
                     <th />
                   </tr>
                 </thead>
                 <tbody>
                   {rows.map((r) => (
-                    <FragmentRow key={r.symbol} r={r} open={open === r.symbol} onToggle={() => setOpen(open === r.symbol ? null : r.symbol)} />
+                    <FragmentRow
+                      key={r.symbol}
+                      r={r}
+                      showModel={!!data.prediction}
+                      open={open === r.symbol}
+                      onToggle={() => setOpen(open === r.symbol ? null : r.symbol)}
+                    />
                   ))}
                 </tbody>
               </table>
@@ -277,14 +321,15 @@ function NewsReport() {
         <p className="mt-6 rounded-xl bg-slate-50 p-4 text-xs text-slate-600 dark:bg-slate-900 dark:text-slate-400">
           <b>How to read this.</b> News for {formatDay(data.day)} = headlines from 3:30 PM IST on the day before to 3:30 PM IST on{" "}
           {formatDay(data.day)}. Only news about the company itself counts: headlines that just report a price move, sector news and lists of
-          many stocks are left out. Labels come from AI (Google Gemini) and can be wrong; click to read the headlines. Not investment advice.
+          many stocks are left out. Labels come from AI (Google Gemini) and can be wrong; click to read the headlines. "News vs model" is a test:
+          the model does not use news yet, and we are checking whether stocks the news supported really did better. Not investment advice.
         </p>
       )}
     </div>
   );
 }
 
-function FragmentRow({ r, open, onToggle }) {
+function FragmentRow({ r, showModel, open, onToggle }) {
   return (
     <>
       <tr className="cursor-pointer border-b border-slate-100 hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-900" onClick={onToggle}>
@@ -300,6 +345,11 @@ function FragmentRow({ r, open, onToggle }) {
           <Mix r={r} />
         </td>
         <td className="px-2 py-2 text-xs">{EVENT_LABELS[r.mainEvent] || "—"}</td>
+        {showModel && (
+          <td className="px-2 py-2">
+            <ModelCell r={r} />
+          </td>
+        )}
         <td className="max-w-md truncate px-2 py-2 text-xs text-slate-600 dark:text-slate-300" title={r.headlines[0]?.title}>
           {r.headlines[0]?.title}
         </td>
@@ -309,7 +359,7 @@ function FragmentRow({ r, open, onToggle }) {
       </tr>
       {open && (
         <tr className="border-b border-slate-100 bg-slate-50 dark:border-slate-800 dark:bg-slate-900">
-          <td colSpan={7} className="px-4 py-3">
+          <td colSpan={showModel ? 8 : 7} className="px-4 py-3">
             <Headlines items={r.headlines} />
           </td>
         </tr>

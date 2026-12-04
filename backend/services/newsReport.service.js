@@ -235,12 +235,20 @@ async function getNewsRanking({ day } = {}) {
             s.headlines.push({ title: r.title, url: r.url, publisher: r.publisher, sentiment: r.sentiment, eventType: r.event_type, impact: r.impact, publishedAt: r.published_at });
         }
     }
+    // Model view from the predictions made after this day's close (for the
+    // next session): the news in this window came out before them. None
+    // until the evening run has finished.
+    const stocks = (await getPriceGroupStocks({ date: day })).filter((s) => s.liquid && !isFund(s));
+    const modelView = stocks.length ? viewFor(stocks) : null;
+    const modelBySymbol = new Map(stocks.map((s) => [s.symbol, s]));
+
     const ranked = [...bySymbol.values()]
         .map((s) => ({
             ...s,
             total: s.positive + s.negative + s.neutral,
             // The event type with the most headlines, ties to the bigger story (rows are impact-ordered).
             mainEvent: Object.entries(s.events).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null,
+            ...modelFields(s, modelView, modelBySymbol),
         }))
         .sort((a, b) => b.score - a.score || b.total - a.total || a.symbol.localeCompare(b.symbol))
         .map((s, i) => ({ rank: i + 1, ...s }));
@@ -249,10 +257,27 @@ async function getNewsRanking({ day } = {}) {
     return {
         day,
         days,
+        prediction: stocks.length ? { madeOn: day, forDay: nextTradingDay(day) } : null,
+        supportCounts: {
+            supports: ranked.filter((r) => r.support === "supports").length,
+            against: ranked.filter((r) => r.support === "against").length,
+        },
         window: { from: `${prevDay(day)} 15:30 IST`, to: `${day} 15:30 IST` },
         liquidCount: liquidRows[0].n,
         coverage: { headlines: m.headlines, relevant: m.relevant, companies: ranked.length, lastFetch: m.last_fetch },
         rows: ranked,
+    };
+}
+
+function modelFields(s, modelView, modelBySymbol) {
+    if (!modelView) return { modelView: null, expected: null, chanceUp2: null, support: null };
+    const stock = modelBySymbol.get(s.symbol);
+    const view = stock ? modelView(stock, false) : null;
+    return {
+        modelView: view,
+        expected: pct(stock?.expected_return),
+        chanceUp2: pct(stock?.chance_up),
+        support: support(s.score, view),
     };
 }
 

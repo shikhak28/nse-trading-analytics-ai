@@ -84,8 +84,11 @@ def from_yahoo(symbol, since):
     return out
 
 
-def from_google(name, since):
-    q = urllib.parse.quote(f'"{name}" when:{DAYS_BACK}d')
+def from_google(name, since, window=None):
+    """Google News RSS search for the company name. `window` = (after, before)
+    ISO dates searches a past week instead of the last DAYS_BACK days."""
+    span = f"after:{window[0]} before:{window[1]}" if window else f"when:{DAYS_BACK}d"
+    q = urllib.parse.quote(f'"{name}" {span}')
     r = requests.get(f"https://news.google.com/rss/search?q={q}&hl=en-IN&gl=IN&ceid=IN:en", headers=UA, timeout=20)
     r.raise_for_status()
     out = []
@@ -207,7 +210,9 @@ def ask_gemini(lines, key):
     raise RuntimeError(last or "no Gemini model answered")
 
 
-def classify(max_calls=120):
+def classify(max_calls=120, days=7, skip_days=0):
+    """Labels unread headlines published between `days` and `skip_days` days ago,
+    newest first, in at most `max_calls` Gemini calls."""
     key = os.environ.get("GEMINI_API_KEY")
     if not key:
         print("classify: GEMINI_API_KEY not set, skipped")
@@ -217,8 +222,11 @@ def classify(max_calls=120):
            FROM stock_news n
            LEFT JOIN stock_valuation v ON v.exchange = n.exchange AND v.symbol = n.symbol
            LEFT JOIN companies c ON c.exchange = n.exchange AND c.symbol = n.symbol
-           WHERE n.classified_at IS NULL AND n.published_at >= now() - interval '7 days'
+           WHERE n.classified_at IS NULL
+             AND n.published_at >= now() - make_interval(days => %s)
+             AND n.published_at <  now() - make_interval(days => %s)
            ORDER BY n.published_at DESC""",
+        (days, skip_days),
     )
     done = calls = 0
     for start in range(0, len(df), BATCH):
