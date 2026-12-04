@@ -1,4 +1,4 @@
-"""Nightly P/E and EPS for liquid NSE stocks from Yahoo Finance (yfinance),
+"""Nightly P/E, EPS and full company name for liquid NSE stocks from Yahoo Finance (yfinance),
 into stock_valuation. Kite has no fundamentals.
 
     python fetch_pe.py              liquid EQ stocks (Rs 20 crore+/day, no ETFs), ~600, a few minutes
@@ -35,7 +35,7 @@ def fetch_one(symbol):
         pe = None  # a loss: P/E has no meaning
     if pe is not None and not (0 < pe < 10000):
         pe = None
-    return pe, eps
+    return pe, eps, info.get("longName") or info.get("shortName")
 
 
 def main():
@@ -43,11 +43,11 @@ def main():
     rows, failed = [], 0
     for s in symbols:
         try:
-            pe, eps = fetch_one(s)
-            if pe is None and eps is None:
+            pe, eps, name = fetch_one(s)
+            if pe is None and eps is None and not name:
                 failed += 1
                 continue
-            rows.append(("NSE", s, pe, eps))
+            rows.append(("NSE", s, pe, eps, name))
         except Exception:
             failed += 1
         time.sleep(0.3)
@@ -56,9 +56,13 @@ def main():
             with conn.cursor() as cur:
                 psycopg2.extras.execute_values(
                     cur,
-                    """INSERT INTO stock_valuation (exchange, symbol, pe, eps) VALUES %s
+                    """INSERT INTO stock_valuation (exchange, symbol, pe, eps, long_name) VALUES %s
                        ON CONFLICT (exchange, symbol) DO UPDATE
-                       SET pe = EXCLUDED.pe, eps = EXCLUDED.eps, source = 'yahoo', fetched_at = now()""",
+                       SET -- a stock Yahoo gave only a name for keeps its old P/E and EPS
+                           pe = CASE WHEN EXCLUDED.pe IS NULL AND EXCLUDED.eps IS NULL THEN stock_valuation.pe ELSE EXCLUDED.pe END,
+                           eps = CASE WHEN EXCLUDED.pe IS NULL AND EXCLUDED.eps IS NULL THEN stock_valuation.eps ELSE EXCLUDED.eps END,
+                           long_name = COALESCE(EXCLUDED.long_name, stock_valuation.long_name),
+                           source = 'yahoo', fetched_at = now()""",
                     rows,
                 )
             conn.commit()
