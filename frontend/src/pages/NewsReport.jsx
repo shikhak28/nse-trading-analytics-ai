@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import axios from "axios";
 import { formatDay } from "../utils/tradingDays";
 
 // News Report: every liquid NSE company's news for one day (Yahoo Finance +
-// Google News headlines, read by AI), ranked by news score. Linking the news
-// to the model's predictions comes later (/api/predictions/news-report).
+// Google News headlines, read by AI), ranked by news score. On top, the news
+// on the companies in our latest pick lists (/api/predictions/news-report).
 
 const EVENT_LABELS = {
   results: "Results",
@@ -139,6 +139,134 @@ function Headlines({ items }) {
   );
 }
 
+const PICK_LISTS = [
+  { key: "up2", title: "Steady Rise", conf: "chanceBand", label: "Chance 2–4%" },
+  { key: "up4", title: "Big Jump", conf: "chanceUp4", label: "Chance 4%+" },
+  { key: "positive", title: "Positive Signal", conf: "chanceUp2", label: "Chance 2%+" },
+];
+
+// The news on each company in the pick lists of one prediction: from the
+// close before the prediction day to the open it is for, weekend included.
+function PicksNews({ day }) {
+  const [report, setReport] = useState(null);
+  const [list, setList] = useState("up2");
+  const [open, setOpen] = useState(null);
+
+  useEffect(() => {
+    let ignore = false;
+    axios
+      .get("/api/predictions/news-report", { params: day ? { day } : {} })
+      .then(({ data }) => !ignore && setReport(data.success ? data : null))
+      .catch(() => !ignore && setReport(null));
+    return () => {
+      ignore = true;
+    };
+  }, [day]);
+
+  const lists = PICK_LISTS.filter((l) => report?.lists?.[l.key]?.length);
+  if (!lists.length) return null;
+  const current = lists.find((l) => l.key === list) || lists[0];
+  const rows = report.lists[current.key];
+  const withNews = rows.filter((r) => r.headlines.length);
+
+  return (
+    <section className="mt-6 rounded-xl border border-slate-200 p-4 dark:border-slate-700">
+      <h2 className="text-lg font-semibold">📌 News on our top picks</h2>
+      <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+        Prediction for <b>{formatDay(report.forDay)}</b> (made after the close on {formatDay(report.day)}). News from 3:30 PM IST on the day before
+        to the 9:15 AM open, weekend included.
+      </p>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        {lists.map((l) => (
+          <button
+            key={l.key}
+            type="button"
+            aria-pressed={current.key === l.key}
+            onClick={() => {
+              setList(l.key);
+              setOpen(null);
+            }}
+            className={`rounded-lg border px-3 py-1.5 text-sm ${
+              current.key === l.key
+                ? "border-slate-900 bg-slate-900 text-white dark:border-slate-100 dark:bg-slate-100 dark:text-slate-900"
+                : "border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900"
+            }`}
+          >
+            {l.title} ({report.lists[l.key].length})
+          </button>
+        ))}
+        <span className="ml-auto text-sm text-slate-600 dark:text-slate-300">
+          📰 {withNews.length} of {rows.length} have news · ✅ {rows.filter((r) => r.support === "supports").length} supports · ⚠️{" "}
+          {rows.filter((r) => r.support === "against").length} against
+        </span>
+      </div>
+      <div className="mt-3 overflow-x-auto">
+        <table className="w-full border-collapse text-sm">
+          <thead>
+            <tr className="border-b border-slate-200 text-left text-slate-500 dark:border-slate-700 dark:text-slate-400">
+              <th className="px-2 py-2 font-medium">#</th>
+              <th className="px-2 py-2 font-medium">Company</th>
+              <th className="px-2 py-2 text-right font-medium">{current.label}</th>
+              <th className="px-2 py-2 text-center font-medium">News score</th>
+              <th className="px-2 py-2 font-medium">News vs pick</th>
+              <th className="px-2 py-2 font-medium">Biggest headline</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => {
+              const has = r.headlines.length > 0;
+              const isOpen = open === r.symbol;
+              return (
+                <Fragment key={r.symbol}>
+                  <tr
+                    className={`border-b border-slate-100 dark:border-slate-800 ${has ? "cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-900" : ""}`}
+                    onClick={() => has && setOpen(isOpen ? null : r.symbol)}
+                  >
+                    <td className="px-2 py-2 text-slate-400">{r.rank}</td>
+                    <td className="px-2 py-2">
+                      <div className="font-semibold">{r.symbol}</div>
+                      <div className="text-xs text-slate-500">{r.company}</div>
+                    </td>
+                    <td className="px-2 py-2 text-right tabular-nums">{r[current.conf] != null ? `${r[current.conf]}%` : "—"}</td>
+                    <td className="px-2 py-2 text-center">{has ? <ScoreBadge score={r.newsScore} /> : <span className="text-xs text-slate-400">No news</span>}</td>
+                    <td className="px-2 py-2 text-xs">
+                      {r.support === "supports" && (
+                        <span className="rounded-md bg-emerald-100 px-2 py-0.5 font-medium text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200">✅ Supports</span>
+                      )}
+                      {r.support === "against" && (
+                        <span className="rounded-md bg-amber-100 px-2 py-0.5 font-medium text-amber-800 dark:bg-amber-900 dark:text-amber-200">⚠️ Against</span>
+                      )}
+                      {has && !r.support && <span className="text-slate-400">Neutral news</span>}
+                    </td>
+                    <td className="max-w-md truncate px-2 py-2 text-xs text-slate-600 dark:text-slate-300" title={r.headlines[0]?.title}>
+                      {r.headlines[0]?.title || ""}
+                    </td>
+                    <td className="px-2 py-2 text-right text-slate-400" aria-hidden="true">
+                      {has ? (isOpen ? "▴" : "▾") : ""}
+                    </td>
+                  </tr>
+                  {isOpen && (
+                    <tr className="border-b border-slate-100 bg-slate-50 dark:border-slate-800 dark:bg-slate-900">
+                      <td colSpan={7} className="px-4 py-3">
+                        <Headlines items={r.headlines} />
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p className="mt-2 text-xs text-slate-500">
+        ✅ Supports = good news on a stock we expect to rise. ⚠️ Against = bad news on it. The model does not read news yet; this is to help you
+        judge each pick.
+      </p>
+    </section>
+  );
+}
+
 function NewsReport() {
   const [day, setDay] = useState("");
   const [data, setData] = useState(null);
@@ -189,6 +317,8 @@ function NewsReport() {
       </p>
 
       <Flow coverage={data?.coverage} />
+
+      <PicksNews day={day} />
 
       <div className="mt-6 flex flex-wrap items-center gap-3">
         {data?.day && (

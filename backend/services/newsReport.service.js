@@ -21,6 +21,7 @@ const { nextTradingDay } = require("./morningPicks.service");
 const isFund = (s) => /\bETF\b|BEES\b/i.test(`${s.company_name || ""} ${s.symbol}`);
 const pct = (v) => (v == null ? null : Number((Number(v) * 100).toFixed(2)));
 const TOP_N = 5;
+const PICKS_N = 20; // picks per list on the News Report's "news on our top picks"
 const PER_SIDE = 3; // headlines counted per side in the news score
 const SENT_DIR = path.resolve(__dirname, "..", "daily-picks");
 
@@ -116,7 +117,7 @@ async function getNewsReport({ day } = {}) {
     const [stocks, news, picks, meta] = await Promise.all([
         getPriceGroupStocks({ date: day }),
         newsBySymbol(day, forDay),
-        getDailyPicks({ day, n: TOP_N }),
+        getDailyPicks({ day, n: PICKS_N }),
         db.query(
             `SELECT count(*)::int AS headlines, count(*) FILTER (WHERE n.relevant)::int AS relevant,
                     count(DISTINCT n.symbol) FILTER (WHERE n.relevant AND n.event_type NOT IN ('price_move', 'sector'))::int AS stocks_with_news,
