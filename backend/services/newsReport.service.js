@@ -176,4 +176,90 @@ async function getNewsReport({ day } = {}) {
     };
 }
 
-module.exports = { getNewsReport };
+/**
+ * Every liquid company's news for one IST day, ranked by news score.
+ * Window: 15:30 IST the day before `day` to 15:30 IST on `day` (a trading
+ * session's close to the next close), so overnight news counts for the
+ * morning it moves.
+ * @param {{day?: string}} opts IST date, YYYY-MM-DD; default the newest day with news
+ */
+async function getNewsRanking({ day } = {}) {
+    const { rows: dayRows } = await db.query(
+        `SELECT DISTINCT ((published_at + interval '330 minutes' + interval '510 minutes')::date)::text AS day
+         FROM stock_news WHERE published_at >= now() - interval '21 days' ORDER BY 1 DESC LIMIT 14`
+    );
+    const days = dayRows.map((r) => r.day);
+    day = day || days[0];
+    if (!day) return { day: null, days, rows: [] };
+
+    const [{ rows }, { rows: liquidRows }, { rows: metaRows }] = await Promise.all([
+        db.query(
+            `SELECT n.symbol, COALESCE(v.long_name, c.company_name) AS company, c.sector,
+                    n.title, n.url, n.publisher, n.sentiment, n.event_type, n.impact, n.published_at
+             FROM stock_news n
+             LEFT JOIN stock_valuation v ON v.exchange = n.exchange AND v.symbol = n.symbol
+             LEFT JOIN companies c ON c.exchange = n.exchange AND c.symbol = n.symbol
+             WHERE n.exchange = 'NSE' AND n.relevant AND n.event_type NOT IN ('price_move', 'sector')
+               AND n.published_at >= ($1::date - 1) + interval '600 minutes'
+               AND n.published_at <  $1::date + interval '600 minutes'
+             ORDER BY n.symbol, n.impact DESC, n.published_at DESC`,
+            [day]
+        ),
+        db.query(
+            `SELECT count(*)::int AS n FROM (
+               SELECT symbol FROM historical_prices
+               WHERE exchange = 'NSE' AND interval = 'day' AND candle_timestamp >= now() - interval '30 days'
+               GROUP BY symbol HAVING avg(close * volume) >= 2e8
+             ) x`
+        ),
+        db.query(
+            `SELECT count(*)::int AS headlines, count(*) FILTER (WHERE relevant)::int AS relevant, max(fetched_at) AS last_fetch
+             FROM stock_news
+             WHERE published_at >= ($1::date - 1) + interval '600 minutes' AND published_at < $1::date + interval '600 minutes'`,
+            [day]
+        ),
+    ]);
+
+    const bySymbol = new Map();
+    for (const r of rows) {
+        let s = bySymbol.get(r.symbol);
+        if (!s) {
+            s = { symbol: r.symbol, company: r.company, sector: r.sector, score: 0, positive: 0, negative: 0, neutral: 0, events: {}, headlines: [] };
+            bySymbol.set(r.symbol, s);
+        }
+        if (r.sentiment === "positive" && s.positive < PER_SIDE) s.score += r.impact;
+        if (r.sentiment === "negative" && s.negative < PER_SIDE) s.score -= r.impact;
+        s[r.sentiment] += 1;
+        s.events[r.event_type] = (s.events[r.event_type] || 0) + 1;
+        if (s.headlines.length < 6) {
+            s.headlines.push({ title: r.title, url: r.url, publisher: r.publisher, sentiment: r.sentiment, eventType: r.event_type, impact: r.impact, publishedAt: r.published_at });
+        }
+    }
+    const ranked = [...bySymbol.values()]
+        .map((s) => ({
+            ...s,
+            total: s.positive + s.negative + s.neutral,
+            // The event type with the most headlines, ties to the bigger story (rows are impact-ordered).
+            mainEvent: Object.entries(s.events).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null,
+        }))
+        .sort((a, b) => b.score - a.score || b.total - a.total || a.symbol.localeCompare(b.symbol))
+        .map((s, i) => ({ rank: i + 1, ...s }));
+
+    const m = metaRows[0];
+    return {
+        day,
+        days,
+        window: { from: `${prevDay(day)} 15:30 IST`, to: `${day} 15:30 IST` },
+        liquidCount: liquidRows[0].n,
+        coverage: { headlines: m.headlines, relevant: m.relevant, companies: ranked.length, lastFetch: m.last_fetch },
+        rows: ranked,
+    };
+}
+
+function prevDay(iso) {
+    const d = new Date(`${iso}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() - 1);
+    return d.toISOString().slice(0, 10);
+}
+
+module.exports = { getNewsReport, getNewsRanking };

@@ -4,7 +4,7 @@ const { attachNextResult } = require("../services/events.service");
 const { getBigMovers } = require("../services/bigMovers.service");
 const { getMorningPicks, getPaperTrades, SOURCES } = require("../services/morningPicks.service");
 const { getUpperCircuits } = require("../services/upperCircuit.service");
-const { getNewsReport } = require("../services/newsReport.service");
+const { getNewsReport, getNewsRanking } = require("../services/newsReport.service");
 
 const router = express.Router();
 
@@ -82,6 +82,20 @@ router.get("/morning-picks", async (req, res) => {
     return res.json({ success: true, ...(await getMorningPicks({ day, source })) });
   } catch (err) {
     console.error("Morning picks fetch error:", err);
+    return res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+// News ranking: every liquid company's news for one day, by news score.
+router.get("/news-ranking", async (req, res) => {
+  const day = req.query.day?.trim();
+  if (day && !/^\d{4}-\d{2}-\d{2}$/.test(day)) {
+    return res.status(400).json({ success: false, message: "day must be YYYY-MM-DD" });
+  }
+  try {
+    return res.json({ success: true, ...(await getNewsRanking({ day })) });
+  } catch (err) {
+    console.error("News ranking error:", err);
     return res.status(500).json({ success: false, message: err.message });
   }
 });
