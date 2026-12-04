@@ -60,7 +60,7 @@ async function main() {
     await addRecentMoves(listRows, day);
     await addDayChange(listRows, day);
     await addValuation(listRows).catch((err) => console.error(`[daily-picks] no P/E: ${err.message}`));
-    await addNews(listRows, picks.forDay).catch((err) => console.error(`[daily-picks] no news: ${err.message}`));
+    await addNews(listRows, picks.forDay, day).catch((err) => console.error(`[daily-picks] no news: ${err.message}`));
     // One image per list; whatsapp.js leaves a gap between them. The intraday
     // lists go out at 13:25 KST with the 9:20 prices (sendMorningPicks.js).
     const images = renderPicksPngs(picks);

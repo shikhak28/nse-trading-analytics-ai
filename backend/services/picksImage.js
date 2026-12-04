@@ -266,7 +266,7 @@ function renderPicksPngs(picks) {
         const f = footer(t.y, [
             "Expected: model's estimate of the next-session move. Likely range: expected move ± the stock's typical daily move (about 2 in 3 sessions fall inside).",
             "Last 1h / 2h: price change in the final one and two hours of the session. Day %: change at the close vs the previous close.",
-            news && "News: the biggest headline about the company in the last 2 days (Yahoo Finance, Google News; read by AI). ▲ positive  ▼ negative  ● event due.",
+            news && "News: the biggest headline about the company since the last session (Yahoo Finance, Google News; read by AI). ▲ positive  ▼ negative  ● event due.",
         ].filter(Boolean));
         return { key: list.key, title: list.title, count: rows.length, png: toPng([bar, b.svg, t.svg, f.svg], f.y) };
     });

@@ -25,6 +25,7 @@ const UpcomingResults = lazy(() => import("./pages/UpcomingResults"));
 const TopPicksHistory = lazy(() => import("./pages/TopPicksHistory"));
 const BigMovers = lazy(() => import("./pages/BigMovers"));
 const MorningPicks = lazy(() => import("./pages/MorningPicks"));
+const NewsReport = lazy(() => import("./pages/NewsReport"));
 const UpperCircuit = lazy(() => import("./pages/UpperCircuit"));
 const ResultsReader = lazy(() => import("./pages/ResultsReader"));
 
@@ -45,6 +46,7 @@ function AuthenticatedRoutes() {
         <Route path="/top-picks" element={<TopPicksHistory />} />
         <Route path="/big-movers" element={<BigMovers />} />
         <Route path="/morning-picks" element={<MorningPicks />} />
+        <Route path="/news-report" element={<NewsReport />} />
         <Route path="/upper-circuit" element={<UpperCircuit />} />
         <Route path="/results-reader" element={<ResultsReader />} />
         <Route path="/verification" element={<Verification />} />

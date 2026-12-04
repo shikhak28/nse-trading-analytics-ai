@@ -1,0 +1,166 @@
+const fs = require("fs");
+const path = require("path");
+const db = require("../config/db");
+const { getPriceGroupStocks } = require("./prediction.service");
+const { getDailyPicks } = require("./dailyPicks.service");
+const { nextTradingDay } = require("./morningPicks.service");
+
+// The daily News Report: a news score per liquid stock from its headlines
+// (stock_news, labelled by Gemini in training/fetch_news.py), set against the
+// model's view. A test: the model does not use news yet; after a few months
+// of data we check whether "news supports" picks really did better.
+//
+// News score = sum over the company's own headlines of +impact (positive),
+// -impact (negative), 0 (neutral); impact is 1 small .. 3 big. Headlines that
+// only report a price move, sector news and ones not mainly about the
+// company are left out. Window: from the close before the prediction day's
+// session (15:30 IST the day before) to the open the prediction is for
+// (9:15 IST), so weekends are covered.
+
+const isFund = (s) => /\bETF\b|BEES\b/i.test(`${s.company_name || ""} ${s.symbol}`);
+const pct = (v) => (v == null ? null : Number((Number(v) * 100).toFixed(2)));
+const TOP_N = 5;
+const SENT_DIR = path.resolve(__dirname, "..", "daily-picks");
+
+/** [from, to) of the news window as SQL timestamps for prediction day `day`. */
+function newsWindowSql() {
+    return `n.published_at >= ($1::date - 1) + interval '600 minutes'   -- 15:30 IST the day before
+        AND n.published_at <  $2::date + interval '225 minutes'          -- 9:15 IST on forDay`;
+}
+
+async function newsBySymbol(day, forDay) {
+    const { rows } = await db.query(
+        `SELECT n.symbol, n.title, n.url, n.publisher, n.sentiment, n.event_type, n.impact, n.published_at
+         FROM stock_news n
+         WHERE n.exchange = 'NSE' AND n.relevant AND n.event_type NOT IN ('price_move', 'sector')
+           AND ${newsWindowSql()}
+         ORDER BY n.symbol, n.impact DESC, n.published_at DESC`,
+        [day, forDay]
+    );
+    const out = new Map();
+    for (const r of rows) {
+        let s = out.get(r.symbol);
+        if (!s) out.set(r.symbol, (s = { score: 0, positive: 0, negative: 0, neutral: 0, headlines: [] }));
+        const sign = r.sentiment === "positive" ? 1 : r.sentiment === "negative" ? -1 : 0;
+        s.score += sign * r.impact;
+        s[r.sentiment] += 1;
+        if (s.headlines.length < 4) {
+            s.headlines.push({
+                title: r.title,
+                url: r.url,
+                publisher: r.publisher,
+                sentiment: r.sentiment,
+                eventType: r.event_type,
+                impact: r.impact,
+                publishedAt: r.published_at,
+            });
+        }
+    }
+    return out;
+}
+
+// Model direction: up when the stock has a Positive signal or a positive
+// expected move, down when the expected move is negative.
+function modelView(stock, inUpList) {
+    if (inUpList || stock?.signal === "positive" || (stock?.expected_return ?? 0) > 0) return "up";
+    if ((stock?.expected_return ?? 0) < 0) return "down";
+    return null;
+}
+
+function support(score, view) {
+    if (!score || !view) return null;
+    return (score > 0) === (view === "up") ? "supports" : "against";
+}
+
+function withNews(row, news, view) {
+    const n = news.get(row.symbol);
+    return {
+        ...row,
+        modelView: view,
+        newsScore: n ? n.score : null,
+        newsCounts: n ? { positive: n.positive, negative: n.negative, neutral: n.neutral } : null,
+        headlines: n ? n.headlines : [],
+        support: support(n?.score, view),
+    };
+}
+
+async function reportDays() {
+    const { rows } = await db.query(
+        `SELECT DISTINCT ranking_date::text AS day FROM daily_rankings
+         WHERE ranking_date >= current_date - 60 ORDER BY 1 DESC LIMIT 30`
+    );
+    return rows.map((r) => r.day);
+}
+
+/**
+ * @param {{day?: string}} opts prediction day (IST, YYYY-MM-DD); default the newest
+ */
+async function getNewsReport({ day } = {}) {
+    const days = await reportDays();
+    day = day || days[0];
+    if (!day) return { day: null, days };
+    const forDay = nextTradingDay(day);
+
+    const [stocks, news, picks, meta] = await Promise.all([
+        getPriceGroupStocks({ date: day }),
+        newsBySymbol(day, forDay),
+        getDailyPicks({ day, n: TOP_N }),
+        db.query(
+            `SELECT count(*)::int AS headlines, count(*) FILTER (WHERE n.relevant)::int AS relevant,
+                    count(DISTINCT n.symbol) FILTER (WHERE n.relevant AND n.event_type NOT IN ('price_move', 'sector'))::int AS stocks_with_news,
+                    max(n.fetched_at) AS last_fetch
+             FROM stock_news n WHERE ${newsWindowSql()}`,
+            [day, forDay]
+        ),
+    ]);
+    const liquid = stocks.filter((s) => s.liquid && !isFund(s));
+    const bySymbol = new Map(liquid.map((s) => [s.symbol, s]));
+
+    const lists = {};
+    for (const [key, rows] of [["up4", picks.up4], ["up2", picks.up2], ["positive", picks.positive]]) {
+        lists[key] = rows.map((r, i) => withNews({ rank: i + 1, ...r }, news, modelView(bySymbol.get(r.symbol), true)));
+    }
+
+    const scored = liquid
+        .filter((s) => news.has(s.symbol))
+        .map((s) =>
+            withNews(
+                {
+                    symbol: s.symbol,
+                    company: s.company_name,
+                    expected: pct(s.expected_return),
+                    chanceUp2: pct(s.chance_up),
+                    signal: s.signal,
+                    lastClose: s.last_close,
+                },
+                news,
+                modelView(s, false)
+            )
+        );
+    const best = scored.filter((s) => s.newsScore > 0).sort((a, b) => b.newsScore - a.newsScore || b.newsCounts.positive - a.newsCounts.positive);
+    const worst = scored.filter((s) => s.newsScore < 0).sort((a, b) => a.newsScore - b.newsScore || b.newsCounts.negative - a.newsCounts.negative);
+
+    const m = meta.rows[0];
+    return {
+        day,
+        forDay,
+        days,
+        liquidCount: liquid.length,
+        coverage: {
+            headlines: m.headlines,
+            relevant: m.relevant,
+            stocksWithNews: m.stocks_with_news,
+            lastFetch: m.last_fetch,
+        },
+        whatsappSent: fs.existsSync(path.join(SENT_DIR, `${day}.sent`)),
+        lists,
+        bestNews: best.slice(0, TOP_N),
+        worstNews: worst.slice(0, TOP_N),
+        supportCounts: {
+            supports: Object.values(lists).flat().filter((r) => r.support === "supports").length,
+            against: Object.values(lists).flat().filter((r) => r.support === "against").length,
+        },
+    };
+}
+
+module.exports = { getNewsReport };
