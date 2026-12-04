@@ -11,7 +11,7 @@
 # the rest of the chain is skipped -- no candles sync on a holiday anyway.
 # The whole chain is wrapped in ( ) so every step's output lands in cron.log,
 # not just rank.py's.
-30 12 * * 1-5 cd /home/ubuntu/stock-platform/training && ( /home/ubuntu/stock-platform/training/venv/bin/python trading_calendar.py && /home/ubuntu/stock-platform/training/venv/bin/python build_dataset.py && /home/ubuntu/stock-platform/training/venv/bin/python predict.py && /home/ubuntu/stock-platform/training/venv/bin/python verify.py && /home/ubuntu/stock-platform/training/venv/bin/python rank.py && /home/ubuntu/stock-platform/training/venv/bin/python intraday_prices.py && /home/ubuntu/stock-platform/training/venv/bin/python paper_trade.py --report ; /home/ubuntu/stock-platform/training/venv/bin/python fetch_pe.py ) >> /home/ubuntu/stock-platform/training/cron.log 2>&1
+30 12 * * 1-5 cd /home/ubuntu/stock-platform/training && ( /home/ubuntu/stock-platform/training/venv/bin/python trading_calendar.py && /home/ubuntu/stock-platform/training/venv/bin/python build_dataset.py && /home/ubuntu/stock-platform/training/venv/bin/python predict.py && /home/ubuntu/stock-platform/training/venv/bin/python verify.py && /home/ubuntu/stock-platform/training/venv/bin/python rank.py && /home/ubuntu/stock-platform/training/venv/bin/python intraday_prices.py && /home/ubuntu/stock-platform/training/venv/bin/python paper_trade.py --report ; /home/ubuntu/stock-platform/training/venv/bin/python fetch_pe.py ; /home/ubuntu/stock-platform/training/venv/bin/python fetch_news.py ) >> /home/ubuntu/stock-platform/training/cron.log 2>&1
 
 # Daily pick images on WhatsApp (backend/scripts/sendDailyPicks.js), sent at
 # 11:00 KST = 7:30 AM IST = 02:00 UTC on weekdays, before the market opens:
@@ -27,3 +27,5 @@
 50 3 * * 1-5 cd /home/ubuntu/stock-platform/training && ( /home/ubuntu/stock-platform/training/venv/bin/python trading_calendar.py && /usr/bin/node /home/ubuntu/stock-platform/backend/scripts/morningSnapshot.js && /home/ubuntu/stock-platform/training/venv/bin/python predict_morning.py --model-id 31 ) >> /home/ubuntu/stock-platform/training/morning.log 2>&1
 # 13:25 KST / 9:55 AM IST: the evening model's intraday picks with 9:20 prices on WhatsApp.
 25 4 * * 1-5 cd /home/ubuntu/stock-platform/backend && /usr/bin/node scripts/sendMorningPicks.js --to 821072646105 >> /home/ubuntu/stock-platform/training/morning.log 2>&1
+# 10:20 KST (01:20 UTC): news headlines + Gemini labels, before the 11:00 KST picks message
+20 1 * * 1-5 cd /home/ubuntu/stock-platform/training && /home/ubuntu/stock-platform/training/venv/bin/python fetch_news.py >> /home/ubuntu/stock-platform/training/news.log 2>&1

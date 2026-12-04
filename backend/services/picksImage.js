@@ -97,16 +97,43 @@ const colClose = (x, head = "Last close") => ({
     cell: (r) => [r.dayChange == null ? [[money(r.lastClose), C.muted]] : [[money(r.lastClose), C.muted], ["  ", C.muted], [pct1(r.dayChange), moveFill(r.dayChange)]], { size: 24 }],
 });
 
-// Next-day lists: #, stock, chance, expected, P/E, likely range, last 1h / 2h, last close.
-function listColumns(confKey, confLabel, showMoves = true) {
+// News (services/news.js): "▲ Deal/JV", "▼ Broker view", "● Results due".
+const hasNews = (rows) => rows.some((r) => r.news);
+const NEWS_MARK = { positive: ["▲ ", C.up], negative: ["▼ ", C.down], neutral: ["• ", C.muted], event: ["● ", C.accent] };
+const colNews = (x) => ({
+    head: "News",
+    x,
+    anchor: "start",
+    cell: (r) => {
+        if (!r.news) return ["—", { fill: C.muted }];
+        const [mark, fill] = NEWS_MARK[r.news.sentiment] || NEWS_MARK.neutral;
+        return [[[mark, fill], [r.news.label, r.news.sentiment === "neutral" ? C.ink : fill]], { size: 22 }];
+    },
+});
+
+// Next-day lists: #, stock, chance, expected, P/E, likely range, last 1h / 2h, news, last close.
+function listColumns(confKey, confLabel, showMoves = true, showNews = false) {
+    if (!showNews) {
+        return [
+            colRank,
+            colStock,
+            { head: confLabel, x: 560, anchor: "end", cell: (r) => [`${r[confKey].toFixed(1)}%`, { size: 26, weight: 700, fill: C.accent }] },
+            { head: "Expected", x: 700, anchor: "end", cell: (r) => [signed(r.expected), { fill: moveFill(r.expected) }] },
+            colPe(810),
+            colRange(1020),
+            showMoves && colMoves(1250),
+            colClose(W - PAD - 8, "Last close (day %)"),
+        ];
+    }
     return [
         colRank,
         colStock,
-        { head: confLabel, x: 560, anchor: "end", cell: (r) => [`${r[confKey].toFixed(1)}%`, { size: 26, weight: 700, fill: C.accent }] },
-        { head: "Expected", x: 700, anchor: "end", cell: (r) => [signed(r.expected), { fill: moveFill(r.expected) }] },
-        colPe(810),
-        colRange(1020),
-        showMoves && colMoves(1250),
+        { head: confLabel, x: 540, anchor: "end", cell: (r) => [`${r[confKey].toFixed(1)}%`, { size: 26, weight: 700, fill: C.accent }] },
+        { head: "Expected", x: 670, anchor: "end", cell: (r) => [signed(r.expected), { fill: moveFill(r.expected) }] },
+        colPe(765),
+        colRange(965),
+        showMoves && colMoves(1175),
+        colNews(1210),
         colClose(W - PAD - 8, "Last close (day %)"),
     ];
 }
@@ -234,11 +261,13 @@ function renderPicksPngs(picks) {
         const forDay = formatDay(picks.forDay || picks.day);
         const bar = brandBar(`Prediction for ${forDay}`);
         const b = heading(BAR + 24, list.title, `Prediction for ${forDay} · ${UNIVERSE}`);
-        const t = table(b.y, listColumns(list.conf, list.label, hasMoves(rows)), rows);
+        const news = hasNews(rows);
+        const t = table(b.y, listColumns(list.conf, list.label, hasMoves(rows), news), rows);
         const f = footer(t.y, [
             "Expected: model's estimate of the next-session move. Likely range: expected move ± the stock's typical daily move (about 2 in 3 sessions fall inside).",
             "Last 1h / 2h: price change in the final one and two hours of the session. Day %: change at the close vs the previous close.",
-        ]);
+            news && "News: the biggest headline about the company in the last 2 days (Yahoo Finance, Google News; read by AI). ▲ positive  ▼ negative  ● event due.",
+        ].filter(Boolean));
         return { key: list.key, title: list.title, count: rows.length, png: toPng([bar, b.svg, t.svg, f.svg], f.y) };
     });
 }
