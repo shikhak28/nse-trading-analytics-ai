@@ -288,4 +288,46 @@ function renderIntradayPng(picks, label) {
     return toPng([bar, b.svg, t.svg, f.svg], f.y);
 }
 
-module.exports = { renderReportPng, renderPicksPngs, renderIntradayPng };
+// Trending: #, stock, company, 1-month %, 1-week %, green sessions, P/E, last close (day %).
+function trendingColumns(main, days, upKey) {
+    const big = (key) => (r) => [signed(r[key]), key === main ? { size: 26, weight: 700, fill: moveFill(r[key]) } : { fill: moveFill(r[key]) }];
+    return [
+        colRank,
+        colStock,
+        { head: "Company", x: 420, anchor: "start", cell: (r) => [(r.company || "").length > 26 ? `${r.company.slice(0, 25)}…` : r.company || "", { size: 22, fill: C.muted }] },
+        { head: "1 month", x: 960, anchor: "end", cell: big("monthChange") },
+        { head: "1 week", x: 1110, anchor: "end", cell: big("weekChange") },
+        { head: "Green days", x: 1290, anchor: "end", cell: (r) => [`${r[upKey]} of ${days}`, { fill: C.ink }] },
+        colPe(1400),
+        colClose(W - PAD - 8, "Last close (day %)"),
+    ];
+}
+
+/**
+ * One PNG with the trending stocks (trending.js getTrendingStocks): 5 rising
+ * steadily for a month, 5 for a week. Price trend only, not a prediction.
+ */
+function renderTrendingPng(trend, forDay) {
+    const bar = brandBar(`Trend up to ${formatDay(trend.day)} close`);
+    const parts = [bar];
+    let b = heading(BAR + 24, "Trending Stocks · rising steadily", `Price trend up to the ${formatDay(trend.day)} close · ${UNIVERSE}`);
+    parts.push(b.svg);
+    let y = b.y;
+    for (const [title, rows, main, days, upKey] of [
+        ["1 month · up most sessions of the last 21, in a steady line", trend.month, "monthChange", 21, "monthUpDays"],
+        ["1 week · up at least 4 of the last 5 sessions, near the week's high", trend.week, "weekChange", 5, "weekUpDays"],
+    ]) {
+        parts.push(text(PAD, y + 36, title, { size: 30, weight: 700 }));
+        const t = table(y + 52, trendingColumns(main, days, upKey), rows, "No stock met the conditions.");
+        parts.push(t.svg);
+        y = t.y;
+    }
+    const f = footer(y, [
+        "1 month: close vs 21 sessions ago, above its 20-day average, 12+ green sessions; ranked by the rise times how straight it was.",
+        `1 week: close vs 5 sessions ago. Green days: sessions that closed higher. Not a model prediction${forDay ? ` for ${formatDay(forDay)}` : ""}: past trend only.`,
+    ]);
+    parts.push(f.svg);
+    return toPng(parts, f.y);
+}
+
+module.exports = { renderReportPng, renderPicksPngs, renderIntradayPng, renderTrendingPng };

@@ -3,7 +3,9 @@
 //   node scripts/sendDailyPicks.js --day 2026-11-27 --force
 //   node scripts/sendDailyPicks.js --dry-run    only write the PNG
 //   node scripts/sendDailyPicks.js --day 2026-11-30 --to 8210xxxxxxxx   test send to one number
+//   ... --to 8210xxxxxxxx --trending   test send including the trending image
 // Recipients: WHATSAPP_TO in .env, comma-separated numbers with country code.
+// WHATSAPP_TRENDING_TO (same format) also get a trending-stocks image.
 // Run from cron at 11:00 KST / 7:30 AM IST on weekdays, before the market
 // opens (see deploy/training-cron.txt).
 const fs = require("fs");
@@ -11,7 +13,8 @@ const path = require("path");
 require("dotenv").config({ path: path.resolve(__dirname, "..", "..", ".env"), override: true });
 const db = require("../config/db");
 const { getDailyPicks, pipelineDone } = require("../services/dailyPicks.service");
-const { renderPicksPngs } = require("../services/picksImage");
+const { renderPicksPngs, renderTrendingPng } = require("../services/picksImage");
+const { getTrendingStocks } = require("../services/trending");
 const { nextTradingDay } = require("../services/morningPicks.service");
 const { addRecentMoves, addDayChange } = require("../services/recentMoves");
 const { addValuation } = require("../services/valuation");
@@ -67,16 +70,38 @@ async function main() {
     fs.mkdirSync(OUT_DIR, { recursive: true });
     for (const img of images) fs.writeFileSync(path.join(OUT_DIR, `${day}-${img.key}.png`), img.png);
     console.log(`[daily-picks] ${day}: wrote ${images.map((i) => `${i.key}=${i.count}`).join(", ")} in ${OUT_DIR}`);
+
+    const list = (s) => (s || "").split(",").map((x) => x.trim()).filter(Boolean);
+    const trendingTo = list(process.env.WHATSAPP_TRENDING_TO);
+    let trendingPng = null;
+    if (trendingTo.length || dryRun || process.argv.includes("--trending")) {
+        try {
+            const trend = await getTrendingStocks({ day, n: 5 });
+            await addValuation([...trend.month, ...trend.week]).catch(() => {});
+            trendingPng = renderTrendingPng(trend, picks.forDay);
+            fs.writeFileSync(path.join(OUT_DIR, `${day}-trending.png`), trendingPng);
+            console.log(`[daily-picks] ${day}: trending month=${trend.month.map((s) => s.symbol).join(",")} week=${trend.week.map((s) => s.symbol).join(",")}`);
+        } catch (err) {
+            console.error(`[daily-picks] no trending image: ${err.message}`);
+        }
+    }
     if (dryRun) return;
 
     // --to 8210...: a test send to that number only, without the "sent" marker.
     const testTo = process.argv.includes("--to") ? process.argv[process.argv.indexOf("--to") + 1] : null;
-    const numbers = (testTo || process.env.WHATSAPP_TO || "").split(",").map((s) => s.trim()).filter(Boolean);
+    const numbers = list(testTo || process.env.WHATSAPP_TO);
     if (!numbers.length) throw new Error("WHATSAPP_TO is not set in .env");
     const { sendImages } = require("../services/whatsapp");
     const forDayText = new Date(`${picks.forDay}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
     const messages = images.map((img) => ({ png: img.png, caption: `${img.title} · prediction for ${forDayText}` }));
     const { sent, failed } = await sendImages(numbers, messages);
+    // The trending image, to its own recipients (or the test number with --trending), after the picks.
+    const trendNumbers = testTo ? (process.argv.includes("--trending") ? [testTo] : []) : trendingTo;
+    if (trendingPng && trendNumbers.length) {
+        const r = await sendImages(trendNumbers, [{ png: trendingPng, caption: `Trending stocks · price trend up to ${day} close (not a prediction)` }]);
+        for (const f of r.failed) console.error(`[daily-picks] ${day}: trending image not sent to ${f.number}: ${f.error}`);
+        console.log(`[daily-picks] ${day}: trending image sent to ${r.sent.length} number(s)`);
+    }
     if (!testTo) fs.writeFileSync(marker, `${new Date().toISOString()} sent=${sent.join(",")} failed=${failed.map((f) => f.number).join(",")}\n`);
     for (const f of failed) console.error(`[daily-picks] ${day}: could not send to ${f.number}: ${f.error}`);
     console.log(`[daily-picks] ${day}: sent ${messages.length} image(s) to ${sent.length} number(s)`);
