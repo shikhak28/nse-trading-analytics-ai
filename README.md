@@ -294,3 +294,4 @@ stock-platform/
 - **Single-tenant by design** — one Zerodha login powers the whole app; see `backend/services/auth.service.js`.
 - **No auto-refresh on Zerodha tokens** — when live ticks or historical sync start failing with auth errors, reconnect through the app's login flow.
 - **`historical_prices` is partitioned by month** — extending the backfill window means adding new partitions (see `postgres/migrations/007_partition_historical_prices.sql` for the pattern).
+
