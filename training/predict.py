@@ -41,6 +41,15 @@ def load_todays_snapshot(as_of):
     # depending on the timezone of the process that synced them.
     candle_day = (pd.to_datetime(df["candle_timestamp"]) + pd.Timedelta(hours=6)).dt.date
     fresh = df[candle_day == as_of]
+    # A catch-up for an older day (when later days have synced since): those
+    # rows are no longer the newest, but next_day.parquet still has them,
+    # with the same features (it only adds the now-known outcome columns).
+    history = CACHE_DIR / "next_day.parquet"
+    if candle_day.max() > as_of and history.exists():
+        hist = pd.read_parquet(history)
+        hist_day = (pd.to_datetime(hist["candle_timestamp"]) + pd.Timedelta(hours=6)).dt.date
+        older = hist[(hist_day == as_of) & ~hist["symbol"].isin(fresh["symbol"])]
+        fresh = pd.concat([fresh, older[df.columns.intersection(hist.columns)]], ignore_index=True)
     print(f"  {len(fresh)} of {len(df)} symbols have a candle for {as_of}; the rest are skipped")
     return fresh
 
