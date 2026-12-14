@@ -1,15 +1,19 @@
-"""Company-wise intraday success rate: how often the day's high reached
-2/3/4/5/10% above the open.
+"""Company-wise intraday success rate after a buy at a set rise above the open.
 
-For every NSE company and every valid trading session (open, high > 0 and
-volume > 0) in the window:
-    rise % = (high - open) / open * 100
-A session counts as a success at a threshold if rise % >= 2, 3, 4, 5 or 10,
-whatever the close was (the client asked for the target being reached).
-Success rate = successes / valid sessions * 100.
+The buy is not at the open: it is placed when the price first reaches
+--entry % above the day's open (default 1%). For every NSE company:
+    buy price  = open x (1 + entry / 100)
+    buy day    = a valid session (open, high > 0, volume > 0) whose high reached the buy price
+    max rise % = (day's high - buy price) / buy price x 100
+A buy day is a success at a target if max rise % >= 2, 3, 4, 5 or 10, whatever
+the close. The day's high always comes after the buy (the price must pass the
+buy price to go higher), so daily candles are enough.
+    Buy days %     = buy days / valid sessions x 100
+    Success rate % = successful buy days / buy days x 100
+With --entry 0 the buy is at the open (every session is a buy day).
 
     python intraday_success_rate.py                 # all stored history, writes reports/
-    python intraday_success_rate.py --months 12 --end 2026-12-11
+    python intraday_success_rate.py --entry 1 --months 12 --end 2026-12-11
 """
 import argparse
 import os
@@ -24,6 +28,7 @@ THRESHOLDS = [2, 3, 4, 5, 10]
 
 def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument("--entry", type=float, default=1.0, help="buy when the price is this %% above the open (0 = at the open)")
     parser.add_argument("--months", type=int, default=0, help="window length; 0 = all stored history (default)")
     parser.add_argument("--end", type=date.fromisoformat, help="last day to include (default: latest candle)")
     parser.add_argument("--min-sessions", type=int, default=250, help="leave out stocks with less history (250 = about one year)")
@@ -54,19 +59,24 @@ def main():
     for col in ("open", "high", "close", "volume"):
         df[col] = pd.to_numeric(df[col])
     df = df[(df["open"] > 0) & (df["high"] > 0) & (df["volume"] > 0)]
-    df["move"] = (df["high"] - df["open"]) / df["open"] * 100
     df["turnover_cr"] = df["close"] * df["volume"] / 1e7
+    buy_price = df["open"] * (1 + args.entry / 100)
+    df["bought"] = df["high"] >= buy_price - 1e-9
+    df["move"] = (df["high"] - buy_price) / buy_price * 100  # only read on buy days
 
     g = df.groupby("symbol")
+    bought = df[df["bought"]].groupby("symbol")
     out = pd.DataFrame({
         "Company": g["company"].first(),
         "Valid sessions": g.size(),
         "Avg daily turnover (Rs Cr)": g["turnover_cr"].mean().round(2),
-    })
+        "Buy days": bought.size(),
+    }).fillna({"Buy days": 0})
+    out["Buy days (%)"] = (out["Buy days"] / out["Valid sessions"] * 100).round(2)
+    out["Avg max rise after buy (%)"] = bought["move"].mean().round(2)
     for t in THRESHOLDS:
-        out[f"Sessions >= {t}%"] = g["move"].apply(lambda m, t=t: int((m >= t).sum()))
-    for t in THRESHOLDS:
-        out[f"Success rate >= {t}% (%)"] = (out[f"Sessions >= {t}%"] / out["Valid sessions"] * 100).round(2)
+        hits = bought["move"].apply(lambda m, t=t: int((m >= t - 1e-9).sum()))
+        out[f"Success rate >= {t}% (%)"] = (hits / out["Buy days"] * 100).round(2)
     out = out.reset_index().rename(columns={"symbol": "Symbol"})
     # SYMBOL-BE is the same Kite instrument as SYMBOL once a stock moved to the
     # BE series (see fixFailedSync.js), so its rows are a copy: keep SYMBOL only.
@@ -76,7 +86,8 @@ def main():
     # add nothing for the reader, so the report shows the rates alone.
     out = out[out["Valid sessions"] >= args.min_sessions]
     out = out.sort_values("Symbol")
-    table = out[["Symbol", "Company", "Avg daily turnover (Rs Cr)"] + [f"Success rate >= {t}% (%)" for t in THRESHOLDS]]
+    table = out[["Symbol", "Company", "Avg daily turnover (Rs Cr)", "Buy days (%)", "Avg max rise after buy (%)"]
+                + [f"Success rate >= {t}% (%)" for t in THRESHOLDS]]
 
     first, last = df["day"].min(), df["day"].max()
     os.makedirs(args.out, exist_ok=True)
@@ -91,15 +102,20 @@ def main():
     with pd.ExcelWriter(base + ".xlsx") as xw:
         table.to_excel(xw, sheet_name="Success rate", index=False)
         pd.DataFrame({
-            "Item": ["Window", "Exchange", "Stocks", "Valid session", "Rise %", "Success", "Success rate"],
+            "Item": ["Window", "Exchange", "Stocks", "Valid session", "Buy price", "Buy day", "Buy days %",
+                     "Max rise after buy %", "Success", "Success rate", "Avg max rise after buy"],
             "Value": [
                 f"{first} to {last} ({df['day'].nunique()} trading days)",
                 "NSE daily candles",
                 f"{len(out)} stocks with {args.min_sessions}+ valid sessions (one year or more of history)",
                 "open > 0, high > 0, volume > 0",
-                "(day's high - open) / open x 100",
-                "rise % >= 2 / 3 / 4 / 5 / 10 (target reached during the day, whatever the close)",
-                "successful sessions / valid sessions x 100",
+                f"open x {1 + args.entry / 100:g} (bought when the price is {args.entry:g}% above the open)",
+                "a session whose high reached the buy price",
+                "buy days / valid sessions x 100",
+                "(day's high - buy price) / buy price x 100",
+                "max rise after buy >= 2 / 3 / 4 / 5 / 10 % (target reached during the day, whatever the close)",
+                "successful buy days / buy days x 100",
+                "average of the max rise after buy over the buy days",
             ],
         }).to_excel(xw, sheet_name="Method", index=False)
     print(f"{len(out)} companies, {first} to {last}: wrote {base}.csv and .xlsx")
@@ -116,7 +132,9 @@ def write_json(out, df, args, base):
             "symbol": r["Symbol"],
             "company": r["Company"] if isinstance(r["Company"], str) else None,
             "turnoverCr": float(r["Avg daily turnover (Rs Cr)"]),
-            "rates": [float(r[f"Success rate >= {t}% (%)"]) for t in THRESHOLDS],
+            "buyPct": float(r["Buy days (%)"]),
+            "avgMax": None if pd.isna(r["Avg max rise after buy (%)"]) else float(r["Avg max rise after buy (%)"]),
+            "rates": [None if pd.isna(r[f"Success rate >= {t}% (%)"]) else float(r[f"Success rate >= {t}% (%)"]) for t in THRESHOLDS],
         }
         for _, r in out.iterrows()
     ]
@@ -125,6 +143,7 @@ def write_json(out, df, args, base):
         "lastDay": str(df["day"].max()),
         "months": args.months,
         "basis": "high",
+        "entryPct": args.entry,
         "minSessions": args.min_sessions,
         "marketDays": int(df["day"].nunique()),
         "thresholds": THRESHOLDS,
