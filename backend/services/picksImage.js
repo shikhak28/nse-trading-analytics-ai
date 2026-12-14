@@ -117,7 +117,7 @@ function listColumns(confKey, confLabel, showMoves = true, showNews = false) {
         return [
             colRank,
             colStock,
-            { head: confLabel, x: 560, anchor: "end", cell: (r) => [`${r[confKey].toFixed(1)}%`, { size: 26, weight: 700, fill: C.accent }] },
+            { head: confLabel, x: 560, anchor: "end", cell: (r) => [r[confKey] == null ? "–" : `${r[confKey].toFixed(1)}%`, { size: 26, weight: 700, fill: C.accent }] },
             { head: "Expected", x: 700, anchor: "end", cell: (r) => [signed(r.expected), { fill: moveFill(r.expected) }] },
             colPe(810),
             colRange(1020),
@@ -128,7 +128,7 @@ function listColumns(confKey, confLabel, showMoves = true, showNews = false) {
     return [
         colRank,
         colStock,
-        { head: confLabel, x: 540, anchor: "end", cell: (r) => [`${r[confKey].toFixed(1)}%`, { size: 26, weight: 700, fill: C.accent }] },
+        { head: confLabel, x: 540, anchor: "end", cell: (r) => [r[confKey] == null ? "–" : `${r[confKey].toFixed(1)}%`, { size: 26, weight: 700, fill: C.accent }] },
         { head: "Expected", x: 670, anchor: "end", cell: (r) => [signed(r.expected), { fill: moveFill(r.expected) }] },
         colPe(765),
         colRange(965),
@@ -143,6 +143,8 @@ const LISTS = [
     { key: "steady", title: "Steady Rise · probability of a 2–4% rise", rows: "up2", conf: "chanceBand", label: "Chance 2-4%" },
     { key: "positive", title: "Positive Signal · probability of a 2%+ rise", rows: "positive", conf: "chanceUp2", label: "Chance 2%+" },
 ];
+// Sent alone to WHATSAPP_MOVERS_TO (renderPicksPngs(picks, [MOVERS])).
+const MOVERS = { key: "movers", title: "Biggest Expected Movers · largest expected rise", rows: "movers", conf: "chanceUp2", label: "Chance 2%+" };
 const UNIVERSE = "Liquid NSE equities (₹20 Cr+ average daily turnover)";
 
 // Intraday: #, stock, model expects, open gap (after 9:15), P/E, likely range, last 1h / 2h, price.
@@ -251,11 +253,11 @@ function renderReportPng(picks, intraday) {
 }
 
 /**
- * One PNG per list (Big jump, Steady rise, Positive signal).
+ * One PNG per list (Big jump, Steady rise, Positive signal), or per given list.
  * @returns {{key: string, title: string, count: number, png: Buffer}[]}
  */
-function renderPicksPngs(picks) {
-    return LISTS.map((list) => {
+function renderPicksPngs(picks, lists = LISTS) {
+    return lists.map((list) => {
         const rows = picks[list.rows] || [];
         // Say which day the prediction is for (the next session), not when it was made.
         const forDay = formatDay(picks.forDay || picks.day);
@@ -330,4 +332,4 @@ function renderTrendingPng(trend, forDay) {
     return toPng(parts, f.y);
 }
 
-module.exports = { renderReportPng, renderPicksPngs, renderIntradayPng, renderTrendingPng };
+module.exports = { MOVERS, renderReportPng, renderPicksPngs, renderIntradayPng, renderTrendingPng };

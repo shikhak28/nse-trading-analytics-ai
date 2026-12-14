@@ -18,6 +18,7 @@ const pct = (v) => (v == null ? null : Number((Number(v) * 100).toFixed(2)));
  * ranking up2 by the 2-4% band is what keeps the lists apart. Expected move
  * is shown, not filtered on: it is negative for most stocks most days.
  *  - positive: every stock with a Positive signal, by chance of 2%+.
+ *  - movers: the top `n` by expected move (the site's Biggest Expected Movers).
  * ETFs and stocks under MIN_CHANCE are left out, so a list can have fewer than `n`.
  */
 async function getDailyPicks({ day, n = 20 }) {
@@ -58,7 +59,8 @@ async function getDailyPicks({ day, n = 20 }) {
         .slice(0, n);
     // Every liquid stock with a Positive signal (see signal.js), however many.
     const positive = rows.filter((r) => r.signal === "positive" && r.chanceUp2 != null).sort((a, b) => b.chanceUp2 - a.chanceUp2);
-    return { day, stockCount: stocks.length, up4: bigJump, up2: steady, positive };
+    const movers = rows.filter((r) => r.expected != null).sort((a, b) => b.expected - a.expected).slice(0, n);
+    return { day, stockCount: stocks.length, up4: bigJump, up2: steady, positive, movers };
 }
 
 /** True once the evening pipeline has finished for `day` (rank.py is its last step). */

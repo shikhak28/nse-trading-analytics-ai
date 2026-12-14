@@ -4,8 +4,14 @@
 //   node scripts/sendDailyPicks.js --dry-run    only write the PNG
 //   node scripts/sendDailyPicks.js --day 2026-11-30 --to 8210xxxxxxxx   test send to one number
 //   ... --to 8210xxxxxxxx --trending   test send including the trending image
-// Recipients: WHATSAPP_TO in .env, comma-separated numbers with country code.
-// WHATSAPP_TRENDING_TO (same format) also get a trending-stocks image.
+//   ... --to 8210xxxxxxxx --movers     test send of the Biggest Expected Movers image only
+//   node scripts/sendDailyPicks.js --evening   right after the evening pipeline:
+//                                              today's picks to WHATSAPP_EVENING_TO
+// Recipients (in .env, comma-separated numbers with country code):
+//   WHATSAPP_TO          the list images, in the morning
+//   WHATSAPP_MOVERS_TO   only the Biggest Expected Movers image, in the morning
+//   WHATSAPP_TRENDING_TO also a trending-stocks image, in the morning
+//   WHATSAPP_EVENING_TO  the list images as soon as the evening prediction is made
 // Run from cron at 11:00 KST / 7:30 AM IST on weekdays, before the market
 // opens (see deploy/training-cron.txt).
 const fs = require("fs");
@@ -13,7 +19,7 @@ const path = require("path");
 require("dotenv").config({ path: path.resolve(__dirname, "..", "..", ".env"), override: true });
 const db = require("../config/db");
 const { getDailyPicks, pipelineDone } = require("../services/dailyPicks.service");
-const { renderPicksPngs, renderTrendingPng } = require("../services/picksImage");
+const { MOVERS, renderPicksPngs, renderTrendingPng } = require("../services/picksImage");
 const { getTrendingStocks } = require("../services/trending");
 const { nextTradingDay } = require("../services/morningPicks.service");
 const { addRecentMoves, addDayChange } = require("../services/recentMoves");
@@ -37,19 +43,22 @@ function isTradingDay(date) {
 
 // The newest prediction day before today: the morning run sends the
 // predictions made the previous trading evening, for today's session.
-async function latestPredictionDay(today) {
-    const { rows } = await db.query(`SELECT max(ranking_date)::text AS day FROM daily_rankings WHERE ranking_date < $1::date`, [today]);
+// With `sameDay`, today's own (the evening run, right after rank.py).
+async function latestPredictionDay(today, sameDay = false) {
+    const { rows } = await db.query(`SELECT max(ranking_date)::text AS day FROM daily_rankings WHERE ranking_date ${sameDay ? "<=" : "<"} $1::date`, [today]);
     return rows[0].day;
 }
 
 async function main() {
     const today = new Date().toISOString().slice(0, 10);
+    const evening = process.argv.includes("--evening");
     if (!arg("--day") && !isTradingDay(today)) return; // no session today, nothing to send
-    const day = arg("--day") || (await latestPredictionDay(today));
+    const day = arg("--day") || (await latestPredictionDay(today, evening));
     if (!day) return;
+    if (evening && !arg("--day") && day !== today) return; // tonight's prediction is not made yet
     const dryRun = process.argv.includes("--dry-run");
     const force = process.argv.includes("--force");
-    const marker = path.join(OUT_DIR, `${day}.sent`);
+    const marker = path.join(OUT_DIR, `${day}${evening ? ".evening" : ""}.sent`);
 
     if (!dryRun && !force && !process.argv.includes("--to") && fs.existsSync(marker)) return;
     if (!(await pipelineDone(day))) {
@@ -59,7 +68,7 @@ async function main() {
 
     const picks = await getDailyPicks({ day, n: 5 });
     picks.forDay = nextTradingDay(day); // the session the prediction is for
-    const listRows = [...picks.up4, ...picks.up2, ...picks.positive];
+    const listRows = [...new Set([...picks.up4, ...picks.up2, ...picks.positive, ...picks.movers])];
     await addRecentMoves(listRows, day);
     await addDayChange(listRows, day);
     await addValuation(listRows).catch((err) => console.error(`[daily-picks] no P/E: ${err.message}`));
@@ -67,14 +76,19 @@ async function main() {
     // One image per list; whatsapp.js leaves a gap between them. The intraday
     // lists go out at 13:25 KST with the 9:20 prices (sendMorningPicks.js).
     const images = renderPicksPngs(picks);
+    const [moversImg] = renderPicksPngs(picks, [MOVERS]);
     fs.mkdirSync(OUT_DIR, { recursive: true });
-    for (const img of images) fs.writeFileSync(path.join(OUT_DIR, `${day}-${img.key}.png`), img.png);
+    for (const img of [...images, moversImg]) fs.writeFileSync(path.join(OUT_DIR, `${day}-${img.key}.png`), img.png);
     console.log(`[daily-picks] ${day}: wrote ${images.map((i) => `${i.key}=${i.count}`).join(", ")} in ${OUT_DIR}`);
 
-    const list = (s) => (s || "").split(",").map((x) => x.trim()).filter(Boolean);
+    // WHATSAPP_MOVERS_TO numbers get the movers image and nothing else, even if
+    // they are also listed in another WHATSAPP_* setting.
+    const digits = (x) => x.replace(/\D/g, "");
+    const moversOnly = new Set((process.env.WHATSAPP_MOVERS_TO || "").split(",").map(digits).filter(Boolean));
+    const list = (s) => (s || "").split(",").map((x) => x.trim()).filter((x) => x && !moversOnly.has(digits(x)));
     const trendingTo = list(process.env.WHATSAPP_TRENDING_TO);
     let trendingPng = null;
-    if (trendingTo.length || dryRun || process.argv.includes("--trending")) {
+    if (!evening && (trendingTo.length || dryRun) || process.argv.includes("--trending")) {
         try {
             const trend = await getTrendingStocks({ day, n: 5 });
             await addValuation([...trend.month, ...trend.week]).catch(() => {});
@@ -89,12 +103,25 @@ async function main() {
 
     // --to 8210...: a test send to that number only, without the "sent" marker.
     const testTo = process.argv.includes("--to") ? process.argv[process.argv.indexOf("--to") + 1] : null;
-    const numbers = list(testTo || process.env.WHATSAPP_TO);
-    if (!numbers.length) throw new Error("WHATSAPP_TO is not set in .env");
+    const testMovers = process.argv.includes("--movers");
+    const numbers = testTo ? (testMovers ? [] : [testTo]) : list(evening ? process.env.WHATSAPP_EVENING_TO : process.env.WHATSAPP_TO);
+    const moversTo = testTo ? (testMovers ? [testTo] : []) : evening ? [] : [...moversOnly];
+    if (!numbers.length && !moversTo.length) {
+        console.log(`[daily-picks] ${day}: no recipients (${evening ? "WHATSAPP_EVENING_TO" : "WHATSAPP_TO / WHATSAPP_MOVERS_TO"} not set in .env)`);
+        return;
+    }
     const { sendImages } = require("../services/whatsapp");
     const forDayText = new Date(`${picks.forDay}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-    const messages = images.map((img) => ({ png: img.png, caption: `${img.title} · prediction for ${forDayText}` }));
-    const { sent, failed } = await sendImages(numbers, messages);
+    const caption = (img) => `${img.title} · prediction for ${forDayText}`;
+    const messages = images.map((img) => ({ png: img.png, caption: caption(img) }));
+    const sent = [];
+    const failed = [];
+    for (const [to, msgs] of [[numbers, messages], [moversTo, [{ png: moversImg.png, caption: caption(moversImg) }]]]) {
+        if (!to.length) continue;
+        const r = await sendImages(to, msgs);
+        sent.push(...r.sent);
+        failed.push(...r.failed);
+    }
     // The trending image, to its own recipients (or the test number with --trending), after the picks.
     const trendNumbers = testTo ? (process.argv.includes("--trending") ? [testTo] : []) : trendingTo;
     if (trendingPng && trendNumbers.length) {
@@ -104,7 +131,7 @@ async function main() {
     }
     if (!testTo) fs.writeFileSync(marker, `${new Date().toISOString()} sent=${sent.join(",")} failed=${failed.map((f) => f.number).join(",")}\n`);
     for (const f of failed) console.error(`[daily-picks] ${day}: could not send to ${f.number}: ${f.error}`);
-    console.log(`[daily-picks] ${day}: sent ${messages.length} image(s) to ${sent.length} number(s)`);
+    console.log(`[daily-picks] ${day}${evening ? " (evening)" : ""}: sent to ${sent.length} number(s): ${sent.join(",")}`);
 }
 
 main()
