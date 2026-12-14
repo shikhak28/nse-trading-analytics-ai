@@ -28,21 +28,22 @@ def main():
     args = parser.parse_args()
 
     end = args.end or fetch_df(
-        "SELECT max((candle_timestamp AT TIME ZONE 'Asia/Kolkata')::date) AS d FROM historical_prices WHERE interval = 'day' AND exchange = 'NSE'"
+        "SELECT max((candle_timestamp + interval '6 hours')::date) AS d FROM historical_prices WHERE interval = 'day' AND exchange = 'NSE'"
     )["d"].iloc[0]
     start = (pd.Timestamp(end) - pd.DateOffset(months=args.months)).date()
 
-    # Daily candles are stored at 18:30 UTC of the day before, so read the IST day.
+    # Daily candles are stored at 18:30 of the day before or at 00:00 (timestamp
+    # without time zone); +6 h lands both on the trading day, as in predict.py.
     df = fetch_df(
         """
         SELECT h.symbol, c.company_name AS company,
-               (h.candle_timestamp AT TIME ZONE 'Asia/Kolkata')::date AS day,
+               (h.candle_timestamp + interval '6 hours')::date AS day,
                h.open, h.close, h.volume
         FROM historical_prices h
         LEFT JOIN companies c ON c.exchange = h.exchange AND c.symbol = h.symbol
         WHERE h.exchange = 'NSE' AND h.interval = 'day'
-          AND (h.candle_timestamp AT TIME ZONE 'Asia/Kolkata')::date > %s
-          AND (h.candle_timestamp AT TIME ZONE 'Asia/Kolkata')::date <= %s
+          AND (h.candle_timestamp + interval '6 hours')::date > %s
+          AND (h.candle_timestamp + interval '6 hours')::date <= %s
         """,
         (start, end),
     )

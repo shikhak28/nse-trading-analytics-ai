@@ -20,7 +20,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function gapSymbols() {
     const { rows } = await db.query(
         `WITH d AS (
-            SELECT symbol, (candle_timestamp AT TIME ZONE 'Asia/Kolkata')::date AS day
+            SELECT symbol, (candle_timestamp + interval '6 hours')::date AS day
             FROM historical_prices
             WHERE exchange = 'NSE' AND interval = 'day' AND candle_timestamp > now() - make_interval(months => $1)
         ),
