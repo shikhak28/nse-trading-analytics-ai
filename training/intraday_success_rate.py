@@ -28,7 +28,8 @@ def main():
     args = parser.parse_args()
 
     end = args.end or fetch_df(
-        "SELECT max((candle_timestamp + interval '6 hours')::date) AS d FROM historical_prices WHERE interval = 'day' AND exchange = 'NSE'"
+        "SELECT max((candle_timestamp + interval '6 hours')::date) AS d FROM historical_prices"
+        " WHERE interval = 'day' AND exchange = 'NSE' AND candle_timestamp > now() - interval '30 days'"
     )["d"].iloc[0]
     start = (pd.Timestamp(end) - pd.DateOffset(months=args.months)).date()
 
@@ -42,10 +43,10 @@ def main():
         FROM historical_prices h
         LEFT JOIN companies c ON c.exchange = h.exchange AND c.symbol = h.symbol
         WHERE h.exchange = 'NSE' AND h.interval = 'day'
-          AND (h.candle_timestamp + interval '6 hours')::date > %s
-          AND (h.candle_timestamp + interval '6 hours')::date <= %s
+          AND h.candle_timestamp >= %s::date + interval '18 hours'
+          AND h.candle_timestamp < %s::date + interval '18 hours'
         """,
-        (start, end),
+        (start, end),  # trading day in (start, end] <=> timestamp in [start 18:00, end 18:00)
     )
     for col in ("open", "close", "volume"):
         df[col] = pd.to_numeric(df[col])
