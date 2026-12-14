@@ -36,3 +36,7 @@
 20 1 * * 1-5 cd /home/ubuntu/stock-platform/training && /home/ubuntu/stock-platform/training/venv/bin/python fetch_news.py >> /home/ubuntu/stock-platform/training/news.log 2>&1
 # 01:07 KST (16:07 UTC) every night: 2 h of past Google News for the 200 most liquid stocks, then Gemini labels (until 26 weeks are done)
 7 16 * * * cd /home/ubuntu/stock-platform/training && /home/ubuntu/stock-platform/training/venv/bin/python backfill_news.py >> /home/ubuntu/stock-platform/training/news_backfill.log 2>&1
+
+# 20:00 IST (14:30 UTC) weekdays, after the evening pipeline: company-wise
+# open-to-close success rate over the last 6 months, for the Success Rate page.
+30 14 * * 1-5 cd /home/ubuntu/stock-platform/training && /home/ubuntu/stock-platform/training/venv/bin/python intraday_success_rate.py >> /home/ubuntu/stock-platform/training/success_rate.log 2>&1

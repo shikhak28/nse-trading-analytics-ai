@@ -28,6 +28,7 @@ const MorningPicks = lazy(() => import("./pages/MorningPicks"));
 const NewsReport = lazy(() => import("./pages/NewsReport"));
 const UpperCircuit = lazy(() => import("./pages/UpperCircuit"));
 const ResultsReader = lazy(() => import("./pages/ResultsReader"));
+const SuccessRate = lazy(() => import("./pages/SuccessRate"));
 
 function AuthenticatedRoutes() {
   return (
@@ -48,6 +49,7 @@ function AuthenticatedRoutes() {
         <Route path="/morning-picks" element={<MorningPicks />} />
         <Route path="/news-report" element={<NewsReport />} />
         <Route path="/upper-circuit" element={<UpperCircuit />} />
+        <Route path="/success-rate" element={<SuccessRate />} />
         <Route path="/results-reader" element={<ResultsReader />} />
         <Route path="/verification" element={<Verification />} />
         <Route path="/accuracy" element={<Accuracy />} />

@@ -113,11 +113,13 @@ async function main() {
     const { sendImages } = require("../services/whatsapp");
     const forDayText = new Date(`${picks.forDay}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
     const caption = (img) => `${img.title} · prediction for ${forDayText}`;
-    const messages = images.map((img) => ({ png: img.png, caption: caption(img) }));
+    // A list with no stock that day (often Positive Signal) is not sent at all.
+    const messages = images.filter((img) => img.count > 0).map((img) => ({ png: img.png, caption: caption(img) }));
+    const moversMsgs = moversImg.count > 0 ? [{ png: moversImg.png, caption: caption(moversImg) }] : [];
     const sent = [];
     const failed = [];
-    for (const [to, msgs] of [[numbers, messages], [moversTo, [{ png: moversImg.png, caption: caption(moversImg) }]]]) {
-        if (!to.length) continue;
+    for (const [to, msgs] of [[numbers, messages], [moversTo, moversMsgs]]) {
+        if (!to.length || !msgs.length) continue;
         const r = await sendImages(to, msgs);
         sent.push(...r.sent);
         failed.push(...r.failed);

@@ -74,6 +74,7 @@ def main():
     os.makedirs(args.out, exist_ok=True)
     base = os.path.join(args.out, f"intraday_success_rate_{start}_{end}")
     out.to_csv(base + ".csv", index=False)
+    write_json(out, df, args, base)
     try:
         import openpyxl  # noqa: F401
     except ImportError:
@@ -93,6 +94,39 @@ def main():
             ],
         }).to_excel(xw, sheet_name="Method", index=False)
     print(f"{len(out)} companies, {start} to {end}: wrote {base}.csv and .xlsx")
+
+
+def write_json(out, df, args, base):
+    """intraday_success_rate_latest.json, read by the website's Success Rate page
+    (backend/services/successRate.service.js)."""
+    import json
+    from datetime import datetime, timezone
+
+    rows = [
+        {
+            "symbol": r["Symbol"],
+            "company": r["Company"] if isinstance(r["Company"], str) else None,
+            "sessions": int(r["Valid sessions"]),
+            "turnoverCr": float(r["Avg daily turnover (Rs Cr)"]),
+            "hits": [int(r[f"Sessions >= {t}%"]) for t in THRESHOLDS],
+            "rates": [float(r[f"Success rate >= {t}% (%)"]) for t in THRESHOLDS],
+        }
+        for _, r in out.iterrows()
+    ]
+    doc = {
+        "firstDay": str(df["day"].min()),
+        "lastDay": str(df["day"].max()),
+        "months": args.months,
+        "marketDays": int(df["day"].nunique()),
+        "thresholds": THRESHOLDS,
+        "generatedAt": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "xlsx": os.path.basename(base) + ".xlsx",
+        "rows": rows,
+    }
+    tmp = os.path.join(args.out, "intraday_success_rate_latest.json.tmp")
+    with open(tmp, "w") as f:
+        json.dump(doc, f, separators=(",", ":"))
+    os.replace(tmp, os.path.join(args.out, "intraday_success_rate_latest.json"))
 
 
 if __name__ == "__main__":

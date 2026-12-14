@@ -5,6 +5,7 @@ const { getBigMovers } = require("../services/bigMovers.service");
 const { getMorningPicks, getPaperTrades, SOURCES } = require("../services/morningPicks.service");
 const { getUpperCircuits } = require("../services/upperCircuit.service");
 const { getNewsReport, getNewsRanking } = require("../services/newsReport.service");
+const { getSuccessRate, successRateXlsx } = require("../services/successRate.service");
 
 const router = express.Router();
 
@@ -155,6 +156,27 @@ router.get("/upper-circuit", async (req, res) => {
     console.error("Upper circuit fetch error:", err);
     return res.status(500).json({ success: false, message: err.message });
   }
+});
+
+/**
+ * Company-wise open-to-close success rate (2/3/4/5%+) over the last 6 months,
+ * from training/intraday_success_rate.py. Registered before "/:id".
+ */
+router.get("/success-rate", (req, res) => {
+  try {
+    const doc = getSuccessRate();
+    if (!doc) return res.status(404).json({ success: false, message: "The success rate report has not been made yet." });
+    return res.json({ success: true, ...doc });
+  } catch (err) {
+    console.error("Success rate fetch error:", err);
+    return res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+router.get("/success-rate/xlsx", (req, res) => {
+  const file = successRateXlsx();
+  if (!file) return res.status(404).json({ success: false, message: "No Excel file for the success rate report." });
+  return res.download(file);
 });
 
 /**

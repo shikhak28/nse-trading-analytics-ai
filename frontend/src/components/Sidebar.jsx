@@ -17,6 +17,7 @@ function Sidebar() {
           { to: '/top-picks', label: 'Top 5 History' },
           { to: '/big-movers', label: 'Big Movers' },
           { to: '/upper-circuit', label: 'Upper Circuit' },
+          { to: '/success-rate', label: 'Success Rate' },
           { to: '/price-groups', label: 'Price Groups' },
           { to: '/trends', label: 'Trend Stocks' },
           { to: '/results', label: 'Upcoming Results' },

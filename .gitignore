@@ -61,3 +61,6 @@ backend/daily-picks/
 
 # Results PDFs/XBRL uploaded to Results Reader
 backend/report-files/
+
+# Success rate report files (training/intraday_success_rate.py), served by the website
+training/reports/
