@@ -7,11 +7,6 @@ import { formatDay } from "../utils/tradingDays";
 // Made every weekday evening by training/intraday_success_rate.py.
 
 const PAGE = 100;
-const MIN_SESSIONS = [
-  { key: 0, label: "Any history" },
-  { key: 100, label: "100+ sessions" },
-  { key: 250, label: "250+ sessions (1 year+)" },
-];
 const UNIVERSES = [
   { key: "all", label: "All stocks" },
   { key: "liquid", label: "Liquid only (₹20 Cr+)" },
@@ -62,9 +57,8 @@ function SuccessRate() {
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState("");
-  const [minSessions, setMinSessions] = useState(250);
   const [universe, setUniverse] = useState("liquid");
-  // sort: "symbol", "sessions", "turnover" or a threshold index 0-3 (its success rate).
+  // sort: "symbol", "turnover" or a threshold index (its success rate).
   const [sort, setSort] = useState({ key: 0, desc: true });
   // How many rows are shown; starts again at PAGE whenever a filter or the sort changes.
   const [paging, setPaging] = useState({ key: "", n: PAGE });
@@ -85,11 +79,10 @@ function SuccessRate() {
     if (!data) return [];
     const q = query.trim().toUpperCase();
     const value = (r) =>
-      sort.key === "symbol" ? r.symbol : sort.key === "sessions" ? r.sessions : sort.key === "turnover" ? r.turnoverCr : r.rates[sort.key];
+      sort.key === "symbol" ? r.symbol : sort.key === "turnover" ? r.turnoverCr : r.rates[sort.key];
     return data.rows
       .filter(
         (r) =>
-          r.sessions >= minSessions &&
           (universe === "all" || r.turnoverCr >= 20) &&
           (!q || r.symbol.includes(q) || (r.company || "").toUpperCase().includes(q))
       )
@@ -99,9 +92,9 @@ function SuccessRate() {
         const c = typeof x === "string" ? x.localeCompare(y) : x - y;
         return (sort.desc ? -c : c) || a.symbol.localeCompare(b.symbol);
       });
-  }, [data, query, minSessions, universe, sort]);
+  }, [data, query, universe, sort]);
 
-  const filterKey = JSON.stringify([query, minSessions, universe, sort]);
+  const filterKey = JSON.stringify([query, universe, sort]);
   const shown = paging.key === filterKey ? paging.n : PAGE;
 
   // Median success rate per threshold over the rows shown.
@@ -150,7 +143,6 @@ function SuccessRate() {
           placeholder="Search symbol or company"
           className="w-full max-w-sm rounded-full border border-slate-200 bg-white px-4 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900"
         />
-        <Pills label="History" options={MIN_SESSIONS} value={minSessions} onChange={setMinSessions} />
         <Pills label="Stocks" options={UNIVERSES} value={universe} onChange={setUniverse} />
       </div>
 
@@ -168,8 +160,8 @@ function SuccessRate() {
             ))}
           </div>
           <p className="mt-2 text-xs text-slate-500">
-            Over the {rows.length} stocks shown. Stocks with few sessions (new listings, SME stocks that trade rarely) can show very
-            high or low rates by chance; the history filter hides them.
+            Over the {rows.length} stocks shown. Only stocks with at least a year of trading history ({data.minSessions}+ sessions) are
+            included.
           </p>
 
           <div className="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
@@ -179,7 +171,6 @@ function SuccessRate() {
                   <Head k="symbol" sort={sort} setSort={setSort} right={false}>
                     Stock
                   </Head>
-                  <Head k="sessions" sort={sort} setSort={setSort}>Sessions</Head>
                   <Head k="turnover" sort={sort} setSort={setSort}>Turnover ₹Cr</Head>
                   {thresholds.map((t, i) => (
                     <Head key={t} k={i} sort={sort} setSort={setSort}>
@@ -195,14 +186,10 @@ function SuccessRate() {
                       <span className="font-semibold">{r.symbol}</span>
                       <span className="block max-w-[260px] truncate text-xs text-slate-500">{r.company}</span>
                     </td>
-                    <td className="px-3 py-2 text-right font-mono tabular-nums">{r.sessions}</td>
                     <td className="px-3 py-2 text-right font-mono tabular-nums">{r.turnoverCr.toLocaleString("en-IN")}</td>
                     {r.rates.map((v, i) => (
                       <td key={i} className="px-3 py-2 text-right font-mono tabular-nums">
                         <span className="font-semibold">{rate(v)}</span>
-                        <span className="block text-[11px] text-slate-500">
-                          {r.hits[i]} of {r.sessions}
-                        </span>
                       </td>
                     ))}
                   </tr>
