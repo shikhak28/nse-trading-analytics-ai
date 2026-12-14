@@ -64,6 +64,10 @@ def main():
     for t in THRESHOLDS:
         out[f"Success rate >= {t}% (%)"] = (out[f"Sessions >= {t}%"] / out["Valid sessions"] * 100).round(2)
     out = out.reset_index().rename(columns={"symbol": "Symbol"})
+    # SYMBOL-BE is the same Kite instrument as SYMBOL once a stock moved to the
+    # BE series (see fixFailedSync.js), so its rows are a copy: keep SYMBOL only.
+    be = out["Symbol"].str.endswith("-BE") & out["Symbol"].str[:-3].isin(out["Symbol"])
+    out = out[~be]
     out = out.sort_values("Symbol")
 
     os.makedirs(args.out, exist_ok=True)
