@@ -1,13 +1,15 @@
-"""Company-wise open-to-close success rate over the last N months.
+"""Company-wise intraday success rate: how often the day's high reached
+2/3/4/5/10% above the open.
 
-For every NSE company and every valid trading session (open, close > 0 and
+For every NSE company and every valid trading session (open, high > 0 and
 volume > 0) in the window:
-    move % = (close - open) / open * 100
-A session counts as a success at a threshold if move % >= 2, 3, 4 or 5.
+    rise % = (high - open) / open * 100
+A session counts as a success at a threshold if rise % >= 2, 3, 4, 5 or 10,
+whatever the close was (the client asked for the target being reached).
 Success rate = successes / valid sessions * 100.
 
-    python intraday_success_rate.py                 # last 6 months, writes reports/
-    python intraday_success_rate.py --months 6 --end 2026-12-11
+    python intraday_success_rate.py                 # all stored history, writes reports/
+    python intraday_success_rate.py --months 12 --end 2026-12-11
 """
 import argparse
 import os
@@ -17,12 +19,12 @@ import pandas as pd
 
 from db import fetch_df
 
-THRESHOLDS = [2, 3, 4, 5]
+THRESHOLDS = [2, 3, 4, 5, 10]
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--months", type=int, default=6)
+    parser.add_argument("--months", type=int, default=0, help="window length; 0 = all stored history (default)")
     parser.add_argument("--end", type=date.fromisoformat, help="last day to include (default: latest candle)")
     parser.add_argument("--out", default=os.path.join(os.path.dirname(__file__), "reports"))
     args = parser.parse_args()
@@ -31,7 +33,7 @@ def main():
         "SELECT max((candle_timestamp + interval '6 hours')::date) AS d FROM historical_prices"
         " WHERE interval = 'day' AND exchange = 'NSE' AND candle_timestamp > now() - interval '30 days'"
     )["d"].iloc[0]
-    start = (pd.Timestamp(end) - pd.DateOffset(months=args.months)).date()
+    start = (pd.Timestamp(end) - pd.DateOffset(months=args.months)).date() if args.months else date(2000, 1, 1)
 
     # Daily candles are stored at 18:30 of the day before or at 00:00 (timestamp
     # without time zone); +6 h lands both on the trading day, as in predict.py.
@@ -39,7 +41,7 @@ def main():
         """
         SELECT h.symbol, c.company_name AS company,
                (h.candle_timestamp + interval '6 hours')::date AS day,
-               h.open, h.close, h.volume
+               h.open, h.high, h.close, h.volume
         FROM historical_prices h
         LEFT JOIN companies c ON c.exchange = h.exchange AND c.symbol = h.symbol
         WHERE h.exchange = 'NSE' AND h.interval = 'day'
@@ -48,10 +50,10 @@ def main():
         """,
         (start, end),  # trading day in (start, end] <=> timestamp in [start 18:00, end 18:00)
     )
-    for col in ("open", "close", "volume"):
+    for col in ("open", "high", "close", "volume"):
         df[col] = pd.to_numeric(df[col])
-    df = df[(df["open"] > 0) & (df["close"] > 0) & (df["volume"] > 0)]
-    df["move"] = (df["close"] - df["open"]) / df["open"] * 100
+    df = df[(df["open"] > 0) & (df["high"] > 0) & (df["volume"] > 0)]
+    df["move"] = (df["high"] - df["open"]) / df["open"] * 100
     df["turnover_cr"] = df["close"] * df["volume"] / 1e7
 
     g = df.groupby("symbol")
@@ -71,29 +73,30 @@ def main():
     out = out[~be]
     out = out.sort_values("Symbol")
 
+    first, last = df["day"].min(), df["day"].max()
     os.makedirs(args.out, exist_ok=True)
-    base = os.path.join(args.out, f"intraday_success_rate_{start}_{end}")
+    base = os.path.join(args.out, f"intraday_success_rate_{first}_{last}")
     out.to_csv(base + ".csv", index=False)
     write_json(out, df, args, base)
     try:
         import openpyxl  # noqa: F401
     except ImportError:
-        print(f"{len(out)} companies, {start} to {end}: wrote {base}.csv (no openpyxl, so no .xlsx)")
+        print(f"{len(out)} companies, {first} to {last}: wrote {base}.csv (no openpyxl, so no .xlsx)")
         return
     with pd.ExcelWriter(base + ".xlsx") as xw:
         out.to_excel(xw, sheet_name="Success rate", index=False)
         pd.DataFrame({
-            "Item": ["Window", "Exchange", "Valid session", "Move %", "Success", "Success rate"],
+            "Item": ["Window", "Exchange", "Valid session", "Rise %", "Success", "Success rate"],
             "Value": [
-                f"{start} (excl.) to {end} (incl.), last {args.months} months",
+                f"{first} to {last} ({df['day'].nunique()} trading days)",
                 "NSE daily candles",
-                "open > 0, close > 0, volume > 0",
-                "(close - open) / open x 100",
-                "move % >= 2 / 3 / 4 / 5",
+                "open > 0, high > 0, volume > 0",
+                "(day's high - open) / open x 100",
+                "rise % >= 2 / 3 / 4 / 5 / 10 (target reached during the day, whatever the close)",
                 "successful sessions / valid sessions x 100",
             ],
         }).to_excel(xw, sheet_name="Method", index=False)
-    print(f"{len(out)} companies, {start} to {end}: wrote {base}.csv and .xlsx")
+    print(f"{len(out)} companies, {first} to {last}: wrote {base}.csv and .xlsx")
 
 
 def write_json(out, df, args, base):
@@ -117,6 +120,7 @@ def write_json(out, df, args, base):
         "firstDay": str(df["day"].min()),
         "lastDay": str(df["day"].max()),
         "months": args.months,
+        "basis": "high",
         "marketDays": int(df["day"].nunique()),
         "thresholds": THRESHOLDS,
         "generatedAt": datetime.now(timezone.utc).isoformat(timespec="seconds"),

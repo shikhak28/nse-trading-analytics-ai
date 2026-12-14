@@ -2,15 +2,15 @@ import { useEffect, useMemo, useState } from "react";
 import axios from "axios";
 import { formatDay } from "../utils/tradingDays";
 
-// Company-wise open-to-close success rate: over the last 6 months, the share
-// of each stock's sessions that closed 2/3/4/5%+ above the day's open.
+// Company-wise intraday success rate: over all stored history (1 year+), the
+// share of each stock's sessions whose high reached 2/3/4/5/10%+ above the open.
 // Made every weekday evening by training/intraday_success_rate.py.
 
 const PAGE = 100;
 const MIN_SESSIONS = [
   { key: 0, label: "Any history" },
-  { key: 60, label: "60+ sessions" },
   { key: 100, label: "100+ sessions" },
+  { key: 250, label: "250+ sessions (1 year+)" },
 ];
 const UNIVERSES = [
   { key: "all", label: "All stocks" },
@@ -62,7 +62,7 @@ function SuccessRate() {
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState("");
-  const [minSessions, setMinSessions] = useState(100);
+  const [minSessions, setMinSessions] = useState(250);
   const [universe, setUniverse] = useState("liquid");
   // sort: "symbol", "sessions", "turnover" or a threshold index 0-3 (its success rate).
   const [sort, setSort] = useState({ key: 0, desc: true });
@@ -107,7 +107,7 @@ function SuccessRate() {
   // Median success rate per threshold over the rows shown.
   const medians = useMemo(() => {
     if (!rows.length) return null;
-    return [0, 1, 2, 3].map((i) => {
+    return rows[0].rates.map((_, i) => {
       const xs = rows.map((r) => r.rates[i]).sort((a, b) => a - b);
       const m = Math.floor(xs.length / 2);
       return xs.length % 2 ? xs[m] : (xs[m - 1] + xs[m]) / 2;
@@ -115,15 +115,16 @@ function SuccessRate() {
   }, [rows]);
 
 
-  const thresholds = data?.thresholds || [2, 3, 4, 5];
+  const thresholds = data?.thresholds || [2, 3, 4, 5, 10];
 
   return (
     <div className="mx-auto max-w-6xl p-4 text-slate-900 sm:p-8 dark:text-slate-100">
       <h1 className="text-3xl font-semibold">Success Rate</h1>
       <p className="mt-2 max-w-3xl text-sm text-slate-500 dark:text-slate-400">
-        For each company, how often a trading session closed 2%, 3%, 4% or 5% or more above that day's open, over the last six
-        months. Move = (close − open) ÷ open × 100. Success rate = sessions at or above the level ÷ valid sessions × 100. A valid
-        session has an open, a close and some volume.
+        For each company, how often the price rose 2%, 3%, 4%, 5% or 10% above that day's open at some point during the session,
+        whatever it closed at. Rise = (day's high − open) ÷ open × 100. Success rate = sessions that reached the level ÷ valid
+        sessions × 100. A valid session has an open, a high and some volume. Volatile stocks reach these levels more often in
+        both directions, so a high rate means big moves, not only gains.
       </p>
 
       {data && (
@@ -158,7 +159,7 @@ function SuccessRate() {
 
       {data && !loading && (
         <>
-          <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-5">
             {thresholds.map((t, i) => (
               <div key={t} className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
                 <div className="text-xs text-slate-500">Median success rate, {t}%+</div>
@@ -172,7 +173,7 @@ function SuccessRate() {
           </p>
 
           <div className="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-            <table className="w-full min-w-[900px] border-collapse text-sm">
+            <table className="w-full min-w-[1000px] border-collapse text-sm">
               <thead>
                 <tr className="text-left text-[11px] text-slate-500 dark:text-slate-400">
                   <Head k="symbol" sort={sort} setSort={setSort} right={false}>
